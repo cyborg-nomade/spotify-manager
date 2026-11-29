@@ -3,7 +3,7 @@
 <head>
 <meta charset="utf-8" />
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover" />
-<meta name="theme-color" content="#080f19" />
+<meta name="theme-color" content="#0b161c" />
 <title>Spotify Manager</title>
 <link rel="stylesheet" href="/cockpit/assets/cockpit-v1.css" />
 <link rel="stylesheet" href="/cockpit/assets/shell-v1.css" />
@@ -28,8 +28,8 @@
     <div class="cockpit-brand"><span class="brand-mark" aria-hidden="true"></span><span>Spotify Manager</span></div>
     <nav class="cockpit-nav" aria-label="Spotify Manager">
       <a href="#cockpitTitle" aria-current="page">Cockpit</a>
-      <a href="/lastfm">Listening Explorer <span aria-hidden="true">↗</span></a>
-      <button type="button" class="nav-button" data-action="openGenreReveal" disabled>Genre Reveal <span aria-hidden="true">↗</span></button>
+      <a href="/lastfm">Listening Explorer</a>
+      <button type="button" class="nav-button" data-action="openGenreReveal" disabled>Genre Reveal</button>
     </nav>
     <div class="cockpit-session">
       <div class="status" id="health" role="status"><span class="pill" aria-hidden="true"></span><span id="healthTxt">Checking…</span></div>
@@ -129,7 +129,7 @@
                 <div class="analysis-actions">
                   <button class="primary" data-action="startScrobbleHistory">Sync</button>
                   <button class="ghost" data-action="downloadScrobbleHistory">Download</button>
-                  <a class="cockpit-button" href="/lastfm" aria-label="Open Last.fm Listening Explorer">Explore ↗</a>
+                  <a class="cockpit-button" href="/lastfm" aria-label="Open Last.fm Listening Explorer">Explore</a>
                   <button class="danger cancel" data-action="cancelScrobbleHistory" hidden title="Stop history refresh">Stop</button>
                 </div>
               </div>
@@ -156,7 +156,7 @@
       </div>
     </section>
 
-    <section class="card" id="flushModeCard" style="grid-column:1 / -1" aria-labelledby="flushModeTitle">
+    <section class="card" id="flushModeCard" aria-labelledby="flushModeTitle">
       <div class="system-card-heading">
         <h2 id="flushModeTitle">Flush Mode</h2>
         <span id="flushModeState" role="status">Checking…</span>
@@ -175,7 +175,7 @@
       <p class="flush-mode-detail">When active, Found Art, Genre Reveal, The Queue, Queue 2, Queue 3 and Sauvignon cannot start. Existing runs finish normally. New Wine starts with No Discovery; discovery is allowed if recovery cannot fill its 10 tracks.</p>
     </section>
 
-    <section class="card independent-module" id="newYearCard" style="grid-column:1 / -1">
+    <section class="card independent-module" id="newYearCard">
       <h2>New Year's Routines</h2>
       <label class="inline"><input type="checkbox" id="newYearDryRun" checked /> Dry run</label>
       <div class="analysis-actions">

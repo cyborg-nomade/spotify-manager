@@ -52,7 +52,7 @@ test("the password gate protects cockpit data and remembers only the selected ta
   await expect(page.locator("#app")).toBeHidden();
 });
 
-test("Dead Air keeps the phone navigation on one line and panel headings consistent", async ({
+test("Dead Air keeps its navigation and panels aligned across viewport sizes", async ({
   page,
 }) => {
   await openCockpit(page);
@@ -76,33 +76,29 @@ test("Dead Air keeps the phone navigation on one line and panel headings consist
     .locator("#cockpitMain h2, #stateDialog h2")
     .evaluateAll((headings) => {
       const styles = headings.map((heading) => {
-        const { fontSize, fontVariantCaps } = getComputedStyle(heading);
-        return `${fontSize} ${fontVariantCaps}`;
+        const { fontSize, textAlign, textTransform } =
+          getComputedStyle(heading);
+        return `${fontSize} ${textAlign} ${textTransform}`;
       });
       return [...new Set(styles)];
     });
-  expect(headingStyles).toEqual(["20px all-small-caps"]);
-  for (const width of [1440, 960, 768, 390, 320]) {
+  expect(headingStyles).toEqual(["15px start lowercase"]);
+  for (const width of [1440, 1024, 768, 600, 390, 320]) {
     await page.setViewportSize({ width, height: 900 });
     expect(
       await page.evaluate(() => document.documentElement.scrollWidth),
     ).toBe(width);
-    if (width <= 950) {
-      const layout = await navigation.evaluate((bar) => {
-        const rows = Array.from(bar.children, (item) => {
-          const { top, height } = item.getBoundingClientRect();
-          return Math.round(top + height / 2);
-        });
-        return {
-          rows: new Set(rows).size,
-          fits: bar.scrollWidth === bar.clientWidth,
-        };
+    const layout = await navigation.evaluate((bar) => {
+      const rows = Array.from(bar.children, (item) => {
+        const { top, height } = item.getBoundingClientRect();
+        return Math.round(top + height / 2);
       });
-      expect(layout, `phone navigation at ${width}px`).toEqual({
-        rows: 1,
-        fits: true,
-      });
-    }
+      return {
+        rows: new Set(rows).size,
+        fits: bar.scrollWidth === bar.clientWidth,
+      };
+    });
+    expect(layout, `navigation at ${width}px`).toEqual({ rows: 1, fits: true });
     await expect(
       page.getByRole("button", { name: "Download", exact: true }),
     ).toBeVisible();
@@ -112,7 +108,7 @@ test("Dead Air keeps the phone navigation on one line and panel headings consist
 test.describe("touch controls", () => {
   test.use({ hasTouch: true, viewport: { width: 390, height: 844 } });
 
-  test("a slim sync button can be tapped outside its painted surface", async ({
+  test("slim touch controls stay usable when an active sync is resized", async ({
     page,
   }) => {
     await openCockpit(page);
@@ -129,9 +125,23 @@ test.describe("touch controls", () => {
     });
     expect(dimensions.width).toBeGreaterThanOrEqual(44);
     expect(dimensions.height).toBeGreaterThanOrEqual(44);
-    expect(dimensions.face).toBeLessThanOrEqual(32);
+    expect(dimensions.face).toBeLessThanOrEqual(28);
     await sync.tap({ position: { x: 22, y: 4 } });
     await expect(albums.getByText("84 / 120")).toBeVisible();
+    for (const width of [320, 1024]) {
+      await page.setViewportSize({ width, height: 844 });
+      const clippedControls = await page
+        .locator(".panel-strip, .mode-switch, .signal-file-command")
+        .evaluateAll((controls) =>
+          controls
+            .filter(
+              ({ clientWidth, scrollWidth }) => scrollWidth > clientWidth + 1,
+            )
+            .map((control) => control.textContent.trim()),
+        );
+      expect(clippedControls, `controls at ${width}px`).toEqual([]);
+      await expect(albums.getByRole("button", { name: "Stop" })).toBeVisible();
+    }
   });
 });
 
@@ -338,7 +348,13 @@ test("shared state preserves guided edits, confirmation, and stale revision reco
     .getByRole("combobox")
     .selectOption(JSON.stringify("requeue"));
   await expect(dialog.getByText("Unsaved changes")).toBeVisible();
+  await page.setViewportSize({ width: 320, height: 740 });
   await dialog.getByRole("button", { name: "Advanced JSON" }).click();
+  expect(
+    await dialog.evaluate(
+      (editor) => editor.scrollWidth === editor.clientWidth,
+    ),
+  ).toBe(true);
   const json = dialog.getByLabel("Shared state JSON");
   expect(JSON.parse(await json.inputValue()).next_queue).toBe("requeue");
   const path = "/state/namespaces/discography";

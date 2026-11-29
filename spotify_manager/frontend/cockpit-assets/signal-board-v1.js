@@ -33,10 +33,15 @@ function renderSources({ files = [] } = {}) {
 export function renderSharedStateStatus({ updated_at, namespaces } = {}) {
   const count = Object.keys(namespaces || {}).length;
   const namespaceCount = `${count} ${count === 1 ? "namespace" : "namespaces"}`;
-  const label = updated_at
-    ? `${formatPublication(updated_at)} · ${namespaceCount}`
-    : namespaceCount;
-  setSourceDate(sharedState, label);
+  if (!updated_at) {
+    setSourceDate(sharedState, namespaceCount);
+    return;
+  }
+  const countLabel = document.createElement("span");
+  countLabel.className = "namespace-count";
+  countLabel.textContent = `· ${namespaceCount}`;
+  setSourceDate(sharedState, formatPublication(updated_at));
+  sharedState.append(" ", countLabel);
 }
 
 export async function loadServerFilesStatus() {
