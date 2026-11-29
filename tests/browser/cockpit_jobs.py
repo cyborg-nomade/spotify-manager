@@ -14,19 +14,26 @@ from spotify_manager.interfaces.http.models.analysis import AnalysisResourceProg
 from spotify_manager.interfaces.http.models.jobs import BlastJobResult
 from spotify_manager.interfaces.http.models.requeue import RequeueChoiceRequest
 from spotify_manager.interfaces.http.models.requeue import RequeuePendingChoice
+from spotify_manager.interfaces.http.models.track_matching import (
+    TrackMatchChoiceRequest,
+)
+from spotify_manager.interfaces.http.models.track_matching import TrackMatchOption
+from spotify_manager.interfaces.http.models.track_matching import (
+    TrackMatchPendingChoice,
+)
 
 
 router = APIRouter(prefix="/commands")
 MirrorResource = Literal["albums", "tracks", "artists"]
 ACTIVE = {"running", "waiting"}
 BLAST = "blast-from-the-past"
+BLAST_ARTISTS = "blast-from-the-past-artists"
+DAILY = "daily-mind-radio"
 REQUEUE = "flush-requeue-for-a-dream"
 HISTORY = "update-scrobble-history"
 EMPTY_LISTS = frozenset(
     {
-        "blast-from-the-past-artists",
         "check-new-releases",
-        "daily-mind-radio",
         "fill-palace-of-memory",
         "fill-queue-from-lastfm",
         "fill-sauvignon-from-lastfm",
@@ -166,6 +173,24 @@ def _store_playlist(route: str, job: BlastJobResult) -> BlastJobResult:
     return job
 
 
+def _blast_match(second: bool = False) -> TrackMatchPendingChoice:
+    identifier = "sample-track-2" if second else "sample-track-1"
+    track = "After the Signal" if second else "Clear Frequencies"
+    return TrackMatchPendingChoice(
+        request_id=f"match-{identifier}",
+        scrobble=f"Vesper Static · {track}",
+        candidates=[
+            TrackMatchOption(
+                spotify_id=identifier,
+                track=track,
+                artists=["Vesper Static"],
+                album="Soft Relay",
+                url=f"https://open.spotify.com/track/{identifier}",
+            )
+        ],
+    )
+
+
 @router.post(f"/{BLAST}")
 async def start_blast(
     dry_run: bool, count: int | None = None, max_playlist_length: int | None = None
@@ -186,8 +211,55 @@ async def start_blast(
         BlastJobResult(
             job_id="sample-blast",
             dry_run=dry_run,
-            status="running",
+            status="running" if dry_run else "waiting",
             detail=f"Reviewing sample listening history for {target}",
+            track_match_pending_choice=None if dry_run else _blast_match(),
+        ),
+    )
+
+
+@router.post(f"/{BLAST_ARTISTS}")
+async def start_blast_artists(dry_run: bool) -> BlastJobResult:
+    """Start an independent sample dormant-artist job.
+
+    Args:
+        dry_run: Whether the cockpit requested a preview.
+
+    Returns:
+        The pollable sample dormant-artist job.
+    """
+    return _store_playlist(
+        BLAST_ARTISTS,
+        BlastJobResult(
+            job_id="sample-blast-artists",
+            command="blast_from_the_past_artists",
+            status="running",
+            detail="Reviewing sample dormant artists",
+            dry_run=dry_run,
+        ),
+    )
+
+
+@router.post(f"/{DAILY}")
+async def start_daily(dry_run: bool) -> BlastJobResult:
+    """Start a sample anniversary job with dates to display after reload.
+
+    Args:
+        dry_run: Whether the cockpit requested a preview.
+
+    Returns:
+        The pollable sample job with its anniversary dates.
+    """
+    return _store_playlist(
+        DAILY,
+        BlastJobResult(
+            job_id="sample-daily",
+            command="daily_mind_radio",
+            status="running",
+            detail="Reviewing sample anniversaries",
+            dry_run=dry_run,
+            target_dates=["2023-10-31", "2022-10-31"],
+            missing_dates=["2022-10-31"],
         ),
     )
 
@@ -273,7 +345,7 @@ async def active_playlist_jobs(route: str) -> list[BlastJobResult]:
     """
     if route in EMPTY_LISTS:
         return []
-    if route not in {BLAST, REQUEUE, HISTORY}:
+    if route not in {BLAST, BLAST_ARTISTS, DAILY, REQUEUE, HISTORY}:
         raise HTTPException(404, "Unknown sample job family.")
     return [job for job in _jobs.playlists.get(route, []) if job.status in ACTIVE]
 
@@ -329,6 +401,35 @@ async def choose_album(job_id: str, update: RequeueChoiceRequest) -> BlastJobRes
     return job
 
 
+@router.post(f"/{BLAST}-jobs/{{job_id}}/choice")
+async def choose_blast_match(
+    job_id: str, update: TrackMatchChoiceRequest
+) -> BlastJobResult:
+    """Accept a decision only for the currently displayed sample track.
+
+    Args:
+        job_id: Identity of the sample Blast job.
+        update: The observed request and selected track.
+
+    Returns:
+        The next pending match or completed job.
+
+    Raises:
+        HTTPException: The match request no longer matches the current prompt.
+    """
+    job = await playlist_job(BLAST, job_id)
+    choice = job.track_match_pending_choice
+    if choice is None or choice.request_id != update.request_id:
+        raise HTTPException(409, "That sample track choice is no longer active.")
+    if choice.request_id == "match-sample-track-1":
+        job.track_match_pending_choice = _blast_match(second=True)
+        return job
+    job.track_match_pending_choice = None
+    job.status = "completed"
+    job.detail = "Sample track matching completed"
+    return job
+
+
 @router.post("/{route}-jobs/{job_id}/cancel")
 async def cancel_playlist(route: str, job_id: str) -> BlastJobResult:
     """Stop the matched sample job and clear any pending choice.
@@ -344,4 +445,5 @@ async def cancel_playlist(route: str, job_id: str) -> BlastJobResult:
     job.status = "cancelled"
     job.detail = "Sample playlist job cancelled"
     job.requeue_pending_choice = None
+    job.track_match_pending_choice = None
     return job

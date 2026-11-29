@@ -289,6 +289,102 @@ test("Blast starts in Count dry-run mode and can reconnect to a concurrent Cap r
   ).toBeVisible();
 });
 
+test("Recovery confirms live Blast, keeps a pending match focused, and reconnects independent jobs", async ({
+  page,
+}) => {
+  await page.setViewportSize({ width: 390, height: 844 });
+  await openCockpit(page);
+  const blast = page.locator("#blastCard");
+  const blastRun = blast.getByRole("button", { name: "Run", exact: true });
+  const start = "/commands/blast-from-the-past";
+  const confirmation =
+    "Run A blast from the past and add tracks to its Spotify playlist?";
+  const launches = [];
+  page.on("request", (request) => {
+    if (
+      request.method() === "POST" &&
+      new URL(request.url()).pathname === start
+    ) {
+      launches.push(request.postData());
+    }
+  });
+  await blast.getByLabel("Dry run", { exact: true }).first().uncheck();
+  await confirmAction(page, blastRun, confirmation, false);
+  expect(launches).toHaveLength(0);
+  const launched = page.waitForResponse(
+    (response) =>
+      new URL(response.url()).pathname === start && response.status() === 200,
+  );
+  await confirmAction(page, blastRun, confirmation, true);
+  const launch = await launched;
+  expect(new URL(launch.url()).searchParams.get("dry_run")).toBe("false");
+  const job = await launch.json();
+  const jobPath = start + "-jobs/" + job.job_id;
+  const choicePath = jobPath + "/choice";
+  const option = blast.getByRole("button", { name: /Clear Frequencies/ });
+  await expect(option).toBeVisible();
+
+  await blast.getByRole("button", { name: "Artists", exact: true }).click();
+  const artistProgress = page.getByRole("region", {
+    name: "Dormant artist recovery progress",
+  });
+  await expect(
+    artistProgress.getByText("Reviewing sample dormant artists"),
+  ).toBeVisible();
+  const nextPoll = page.waitForResponse(
+    (response) => new URL(response.url()).pathname === jobPath && response.ok(),
+  );
+  await option.focus();
+  await nextPoll;
+  await expect(option).toBeFocused();
+
+  await page.route("**" + jobPath, (route) => route.fulfill({ json: job }));
+  const earlierChoice = await page.request.post(choicePath, {
+    ...credentials,
+    data: { request_id: "match-sample-track-1", choice: "sample-track-1" },
+  });
+  expect(earlierChoice.ok()).toBe(true);
+  const stale = page.waitForResponse(
+    (response) =>
+      new URL(response.url()).pathname === choicePath &&
+      response.status() === 409,
+  );
+  await option.click();
+  await stale;
+  await expect(
+    page.getByText("That sample track choice is no longer active."),
+  ).toBeVisible();
+  await page.unroute("**" + jobPath);
+  const next = blast.getByRole("button", { name: /After the Signal/ });
+  await expect(next).toBeVisible();
+  const chosen = postedTo(page, choicePath);
+  await next.click();
+  expect((await chosen).postDataJSON()).toEqual({
+    request_id: "match-sample-track-2",
+    choice: "sample-track-2",
+  });
+  await expect(
+    blast.getByText("Sample track matching completed"),
+  ).toBeVisible();
+
+  const daily = page.locator("#dailyMindRadioCard");
+  await daily.getByRole("button", { name: "Run", exact: true }).click();
+  await expect(daily.getByText("No scrobbles: 2022-10-31")).toBeVisible();
+  await page.reload();
+  await expect(
+    artistProgress.getByText("Reviewing sample dormant artists"),
+  ).toBeVisible();
+  await expect(daily.getByText("No scrobbles: 2022-10-31")).toBeVisible();
+  await blast
+    .getByRole("button", { name: "Stop dormant-artist recovery" })
+    .click();
+  await expect(
+    artistProgress.getByText("Sample playlist job cancelled"),
+  ).toBeVisible();
+  await daily.getByRole("button", { name: "Stop Daily Mind Radio" }).click();
+  await expect(daily.getByText("Sample playlist job cancelled")).toBeVisible();
+});
+
 test("Requeue requires live confirmation and reconnects to the exact pending album", async ({
   page,
 }) => {

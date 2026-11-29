@@ -36,7 +36,7 @@ async function validatePassword(candidate) {
   return "";
 }
 
-export function bindSession({ onUnlock, notify }) {
+export function bindSession({ onUnlock, onLock, notify }) {
   const gate = document.getElementById("gate");
   const app = document.getElementById("app");
   const form = document.getElementById("unlockForm");
@@ -72,6 +72,7 @@ export function bindSession({ onUnlock, notify }) {
     setPassword(null);
     rememberPassword("");
     app.hidden = true;
+    onLock?.();
     gate.hidden = false;
     password.focus();
   });
