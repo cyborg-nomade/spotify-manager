@@ -385,6 +385,136 @@ test("Recovery confirms live Blast, keeps a pending match focused, and reconnect
   await expect(daily.getByText("Sample playlist job cancelled")).toBeVisible();
 });
 
+test("annual routines reconnect to the same match and retain open rankings during refresh", async ({
+  page,
+}) => {
+  await page.setViewportSize({ width: 320, height: 844 });
+  await openCockpit(page);
+  const annual = page.getByRole("region", { name: "New Year's Routines" });
+  const run = annual.getByRole("button", { name: "Run", exact: true });
+  const dryRun = annual.getByLabel("Dry run", { exact: true });
+  const start = "/commands/new-year";
+  await expect(dryRun).toBeChecked();
+  const row = await annual.locator(".panel-strip").evaluate((strip) =>
+    Array.from(strip.children, (element) => {
+      const { top, height } = element.getBoundingClientRect();
+      return Math.round(top + height / 2);
+    }),
+  );
+  expect(new Set(row).size).toBe(1);
+  const requested = postedTo(page, start);
+  const launched = page.waitForResponse(
+    (response) => new URL(response.url()).pathname === start && response.ok(),
+  );
+  await run.click();
+  expect(new URL((await requested).url()).search).toBe("?dry_run=true");
+  const { job_id: jobId } = await (await launched).json();
+  const jobPath = start + "-jobs/" + jobId;
+  const album = annual.getByRole("button", { name: /Soft Relay/ });
+  await expect(dryRun).toBeDisabled();
+  await expect(album).toHaveAttribute("data-request-id", "sample-annual-album");
+  await album.focus();
+  await page.waitForResponse(
+    (response) => new URL(response.url()).pathname === jobPath && response.ok(),
+  );
+  await expect(album).toBeFocused();
+
+  const initialStatus = page.waitForResponse(
+    (response) =>
+      new URL(response.url()).pathname === "/state/summary" && response.ok(),
+  );
+  await page.reload();
+  await expect(album).toHaveAttribute("data-job-id", jobId);
+  await expect(dryRun).toBeDisabled();
+  await expect(page.getByText("4 / 4 sources available")).toBeVisible();
+  await initialStatus;
+
+  let releasePoll;
+  const delayedPoll = new Promise((resolve) => {
+    releasePoll = resolve;
+  });
+  await page.route("**" + jobPath, async (route) => {
+    await delayedPoll;
+    await route.continue();
+  });
+
+  const matched = postedTo(page, jobPath + "/match");
+  await annual
+    .getByRole("button", { name: "No match · drop this entry" })
+    .click();
+  expect((await matched).postDataJSON()).toEqual({
+    request_id: "sample-annual-album",
+    choice: "",
+  });
+  const ranking = annual.locator('details[data-ranking="albums"]');
+  const summary = ranking.locator("summary");
+  const boardRefresh = page.waitForResponse(
+    (response) =>
+      new URL(response.url()).pathname === "/library-mirrors/status" &&
+      response.ok(),
+  );
+  try {
+    await summary.click();
+    await summary.focus();
+    await expect(
+      ranking.getByText(/18 scrobbles · dropped \(no match\)/),
+    ).toBeVisible();
+  } finally {
+    releasePoll();
+  }
+  await boardRefresh;
+  await expect(summary).toBeFocused();
+  await expect(ranking).toHaveAttribute("open", "");
+  await annual.getByText("Top tracks · 2024", { exact: true }).click();
+  await expect(
+    annual.getByRole("link", { name: "Spotify marker" }),
+  ).toHaveAttribute(
+    "href",
+    "https://open.spotify.com/track/sample-track-marker",
+  );
+  expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBe(
+    320,
+  );
+});
+
+test("annual routines require live confirmation and cancel the exact active job", async ({
+  page,
+}) => {
+  await openCockpit(page);
+  const annual = page.getByRole("region", { name: "New Year's Routines" });
+  const run = annual.getByRole("button", { name: "Run", exact: true });
+  const start = "/commands/new-year";
+  const prompt =
+    "Run New Year's routines and apply the planned Spotify changes?";
+  const launches = [];
+  page.on("request", (request) => {
+    if (
+      request.method() === "POST" &&
+      new URL(request.url()).pathname === start
+    ) {
+      launches.push(request.url());
+    }
+  });
+  await annual.getByLabel("Dry run").uncheck();
+  await confirmAction(page, run, prompt, false);
+  expect(launches).toHaveLength(0);
+  const launched = page.waitForResponse(
+    (response) => new URL(response.url()).pathname === start && response.ok(),
+  );
+  await confirmAction(page, run, prompt, true);
+  const response = await launched;
+  expect(new URL(response.url()).search).toBe("?dry_run=false");
+  const { job_id: jobId } = await response.json();
+  const cancelled = postedTo(page, start + "-jobs/" + jobId + "/cancel");
+  await annual.getByRole("button", { name: "Stop annual routines" }).click();
+  await cancelled;
+  await expect(
+    annual.getByText(/cancelled · Sample playlist job cancelled/),
+  ).toBeVisible();
+  await expect(run).toBeEnabled();
+  await expect(annual.getByRole("button", { name: /Soft Relay/ })).toBeHidden();
+});
+
 test("Requeue requires live confirmation and reconnects to the exact pending album", async ({
   page,
 }) => {

@@ -553,6 +553,37 @@ details.commands[open] summary::after {
 .analysis-log-message {
   overflow-wrap: anywhere;
 }
+
+#newYearCard .panel-strip {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto auto auto;
+}
+#newYearCard .panel-strip > h2 {
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+
+.annual-rankings details {
+  border-block-start: 1px solid var(--border);
+}
+.annual-rankings summary {
+  padding: 6px 4px;
+  font-size: var(--control-type);
+  font-weight: 650;
+  cursor: pointer;
+}
+.annual-rankings ol {
+  margin: 0 0 6px;
+  padding-inline-start: 1.5rem;
+  font-size: var(--metadata-type);
+  overflow-wrap: anywhere;
+}
+.annual-rankings li,
+.annual-log-line {
+  padding-block: 2px;
+  overflow-wrap: anywhere;
+}
+
 #stateDialog {
   width: min(920px, calc(100vw - 24px));
   height: min(760px, calc(100dvh - 24px));
@@ -1016,6 +1047,11 @@ details.commands[open] summary::after {
 }
 
 @media (pointer: coarse) {
+  .annual-rankings summary {
+    min-block-size: 44px;
+    align-content: center;
+  }
+
   #stateNamespaceSelect,
   #stateEditor,
   .state-field-row input.state-field-control {
