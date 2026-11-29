@@ -17,14 +17,14 @@
 .cockpit-grid {
   display: grid;
   grid-template-columns: minmax(0, 1fr);
-  gap: 12px;
+  gap: 9px;
 }
 .card {
   min-width: 0;
-  background: var(--surface);
+  background: var(--panel-glass);
   border: 1px solid var(--panel-edge);
   border-radius: var(--radius);
-  padding: 12px;
+  padding: 10px;
   box-shadow: var(--panel-relief);
 }
 .cockpit-grid h2,
@@ -562,7 +562,7 @@ details.commands[open] summary::after {
   color: var(--text);
   border: 1px solid var(--border-strong);
   border-radius: var(--radius);
-  background: var(--surface);
+  background: var(--panel-glass);
   box-shadow: 0 18px 60px rgba(0, 0, 0, 0.72);
 }
 #stateDialog::backdrop {
@@ -761,7 +761,7 @@ details.commands[open] summary::after {
   padding: 5px;
   border: 1px solid var(--panel-edge);
   border-radius: var(--radius);
-  background: var(--surface-deep);
+  background: var(--shell-glass);
   box-shadow: var(--panel-relief);
 }
 .macro-header {
@@ -912,7 +912,7 @@ details.commands[open] summary::after {
   height: 28px;
   padding: 2px;
   color: var(--accent);
-  background: var(--inlay);
+  --button-face: var(--inlay);
   font-family: var(--mono);
 }
 .palace-settings {
@@ -962,7 +962,7 @@ details.commands[open] summary::after {
   height: 28px;
   padding: 2px;
   color: var(--accent);
-  background: var(--inlay);
+  --button-face: var(--inlay);
   font-family: var(--mono);
   font-size: 0.66rem;
   line-height: 1;
@@ -970,7 +970,7 @@ details.commands[open] summary::after {
 .terminal-trigger[aria-pressed="true"],
 .settings-trigger[aria-pressed="true"] {
   color: var(--on-selected);
-  background: var(--selected);
+  --button-face: var(--face-selected);
 }
 .card:has(.terminal-trigger:hover) .analysis-log,
 .card:has(.terminal-trigger:focus-visible) .analysis-log,

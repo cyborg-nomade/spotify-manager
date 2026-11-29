@@ -69,6 +69,9 @@ test("Dead Air keeps the phone navigation on one line and panel headings consist
   await expect(
     page.getByRole("heading", { name: "Data signal board" }),
   ).toBeVisible();
+  await page.evaluate(async () => {
+    await document.fonts.ready;
+  });
   const headingStyles = await page
     .locator("#cockpitMain h2, #stateDialog h2")
     .evaluateAll((headings) => {
@@ -95,12 +98,41 @@ test("Dead Air keeps the phone navigation on one line and panel headings consist
           fits: bar.scrollWidth === bar.clientWidth,
         };
       });
-      expect(layout).toEqual({ rows: 1, fits: true });
+      expect(layout, `phone navigation at ${width}px`).toEqual({
+        rows: 1,
+        fits: true,
+      });
     }
     await expect(
       page.getByRole("button", { name: "Download", exact: true }),
     ).toBeVisible();
   }
+});
+
+test.describe("touch controls", () => {
+  test.use({ hasTouch: true, viewport: { width: 390, height: 844 } });
+
+  test("a slim sync button can be tapped outside its painted surface", async ({
+    page,
+  }) => {
+    await openCockpit(page);
+    const albums = page.locator('[data-mirror-resource="albums"]');
+    const sync = albums.getByRole("button", { name: "Sync", exact: true });
+    const dimensions = await sync.evaluate((button) => {
+      const { width, height } = button.getBoundingClientRect();
+      const { top, bottom } = getComputedStyle(button, "::before");
+      return {
+        width,
+        height,
+        face: height - parseFloat(top) - parseFloat(bottom),
+      };
+    });
+    expect(dimensions.width).toBeGreaterThanOrEqual(44);
+    expect(dimensions.height).toBeGreaterThanOrEqual(44);
+    expect(dimensions.face).toBeLessThanOrEqual(32);
+    await sync.tap({ position: { x: 22, y: 4 } });
+    await expect(albums.getByText("84 / 120")).toBeVisible();
+  });
 });
 
 test("the password gate stays locked when the server is unreachable", async ({
