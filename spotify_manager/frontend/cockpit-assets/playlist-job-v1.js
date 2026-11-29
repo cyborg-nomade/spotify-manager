@@ -1,0 +1,308 @@
+import { api, hasPassword } from "./requests-v1.js";
+import {
+  esc,
+  isAnalysisActive,
+  renderError,
+  renderResult,
+  setBusy,
+  showToast,
+} from "./ui-v1.js";
+
+const pollDelay = 1500;
+
+export function anniversaryDates(job) {
+  if (!job.target_dates?.length) return "";
+  const skipped = job.missing_dates?.length
+    ? `<div class="skipped">No scrobbles: ${esc(job.missing_dates.join(", "))}</div>`
+    : "";
+  return `<div class="playlist-dates">
+    <div>Anniversaries: ${esc(job.target_dates.join(", "))}</div>${skipped}
+  </div>`;
+}
+
+export function retainMatchingPrompt(element, job) {
+  const request = job.track_match_pending_choice?.request_id;
+  const key = request ? JSON.stringify([job.job_id, request]) : "";
+  if (key && element.dataset.trackMatchRequest === key) return true;
+  element.dataset.trackMatchRequest = key;
+  return false;
+}
+
+export function trackMatchChoice(kind, job) {
+  const choice = job.track_match_pending_choice;
+  if (!choice) return "";
+  const attributes = `data-kind="${esc(kind)}" data-job-id="${esc(job.job_id)}" data-request-id="${esc(choice.request_id)}"`;
+  const album = choice.kind === "album";
+  const options = album ? choice.albums : choice.candidates;
+  const candidates = (options || [])
+    .map((candidate, index) => {
+      const title = album ? candidate.album : candidate.track;
+      const detail = album
+        ? `${candidate.release_date} · ${candidate.release_type}`
+        : candidate.album || "(no album)";
+      return `<div class="blast-selection">
+        <button class="ghost new-wine-option" data-action="trackMatchChoice" ${attributes} data-choice="${esc(candidate.spotify_id)}">
+          <span class="new-wine-option-name">${index + 1}. ${esc(title)}</span>
+          <span class="new-wine-option-meta">${esc((candidate.artists || []).join(", "))} · ${esc(detail)}</span>
+        </button><a href="${esc(candidate.url)}" target="_blank" rel="noopener noreferrer" aria-label="Open ${esc(title)} in Spotify">Open in Spotify</a>
+      </div>`;
+    })
+    .join("");
+  const heading = album ? "Choose a Spotify album" : "Choose a Spotify match";
+  const empty = `<p>Spotify returned no usable ${album ? "album" : "track"} results.</p>`;
+  const skip = kind === "newYear" ? "No match · drop this entry" : "No match";
+  return `<div class="new-wine-choice">
+    <div class="new-wine-choice-title">${heading}</div>
+    <div class="playlist-dates">${esc(choice.scrobble)}</div>
+    <div class="new-wine-options track-match-options">${candidates || empty}</div>
+    <div class="new-wine-controls endpoint-controls">
+      <button class="ghost" data-action="trackMatchChoice" ${attributes} data-choice="">${skip}</button>
+      <button class="danger" data-action="cancelTrackMatch" ${attributes}>Cancel routine</button>
+    </div>
+  </div>`;
+}
+
+function playlistSummary(job) {
+  if (
+    ![job.added, job.playlist_length_before, job.playlist_length_after].every(
+      (value) => typeof value === "number",
+    )
+  )
+    return "";
+  return `<div class="blast-summary">
+    <div><strong>${esc(job.added)}</strong><span>${job.dry_run ? "Would add" : "Added"}</span></div>
+    <div><strong>${esc(job.playlist_length_before)}</strong><span>Before</span></div>
+    <div><strong>${esc(job.playlist_length_after)}</strong><span>After</span></div>
+  </div>`;
+}
+
+function renderLog(entries) {
+  const rows = entries
+    .map((entry) => {
+      const timestamp = new Date(entry.timestamp);
+      const time = Number.isNaN(timestamp.getTime())
+        ? ""
+        : timestamp.toLocaleTimeString([], {
+            hour: "2-digit",
+            minute: "2-digit",
+            second: "2-digit",
+          });
+      return `<div class="analysis-log-line" data-sequence="${esc(entry.sequence)}">
+      <span class="analysis-log-time">${esc(time)}</span>
+      <span class="analysis-log-message">${esc(entry.message)}</span>
+    </div>`;
+    })
+    .join("");
+  const empty =
+    '<div class="analysis-log-line"><span></span><span class="analysis-log-message">Waiting for activity…</span></div>';
+  return `<div class="analysis-log" role="log" aria-live="polite">${rows || empty}</div>`;
+}
+
+function actionButton(action) {
+  return document.querySelector(`[data-action="${action}"]`);
+}
+
+function conflictJobId(error, command) {
+  const detail = error.data?.detail;
+  return error.status === 409 && detail?.command === command
+    ? detail.job_id
+    : null;
+}
+
+export class PlaylistJob {
+  #job = null;
+  #timer;
+  #generation = 0;
+
+  constructor(config) {
+    this.config = config;
+    this.start = actionButton(config.startAction);
+    this.stop = actionButton(config.stopAction);
+    this.output = document.getElementById(config.outputId);
+    this.dryRun = document.getElementById(config.dryRunId);
+  }
+
+  get status() {
+    return this.#job?.status;
+  }
+
+  async launch(parameters) {
+    const generation = this.#interrupt();
+    setBusy(this.start, true, "Starting…");
+    try {
+      const job = await api(`${this.config.path}?${parameters}`, {
+        method: "POST",
+      });
+      if (this.#current(generation)) await this.#follow(job, generation);
+    } catch (error) {
+      if (!this.#current(generation)) return;
+      const id = conflictJobId(error, this.config.command);
+      if (id) {
+        if (await this.#poll(id, generation))
+          showToast(this.config.reconnected, "ok");
+        return;
+      }
+      this.#showError(error, this.config.startError);
+    }
+  }
+
+  async restore() {
+    if (this.start.dataset.busy === "true") return;
+    const generation = this.#interrupt();
+    try {
+      const jobs = await api(this.#jobUrl());
+      if (!this.#current(generation) || !jobs.length) return;
+      void this.#follow(jobs.at(-1), generation);
+      showToast("Reconnected to playlist routine", "ok");
+    } catch (error) {
+      if (this.#current(generation) && error.status !== 401) {
+        showToast("Could not restore playlist progress", "err");
+      }
+    }
+  }
+
+  async cancel() {
+    if (!this.#job) return;
+    await this.#submit(
+      "cancel",
+      { method: "POST" },
+      "Could not stop playlist routine",
+    );
+  }
+
+  async choose(button) {
+    if (!this.#ownsChoice(button)) return;
+    await this.#submit(
+      this.config.matchEndpoint,
+      {
+        method: "POST",
+        json: {
+          request_id: button.dataset.requestId,
+          choice: button.dataset.choice,
+        },
+      },
+      "Could not submit Spotify match",
+    );
+  }
+
+  cancelMatch(button) {
+    if (this.#ownsChoice(button)) return this.cancel();
+  }
+
+  reset() {
+    this.#interrupt();
+    this.#job = null;
+    this.output.replaceChildren();
+    this.output.classList.remove("show");
+    delete this.output.dataset.trackMatchRequest;
+    this.stop.hidden = true;
+    if (this.start.dataset.busy === "true") setBusy(this.start, false);
+    if (this.config.lockDryRun) this.dryRun.disabled = false;
+  }
+
+  #ownsChoice(button) {
+    const choice = this.#job?.track_match_pending_choice;
+    return (
+      choice &&
+      this.#job.job_id === button.dataset.jobId &&
+      choice.request_id === button.dataset.requestId
+    );
+  }
+
+  #jobUrl(id) {
+    const base = this.config.path + "-jobs";
+    return id ? `${base}/${encodeURIComponent(id)}` : base;
+  }
+
+  #interrupt() {
+    clearTimeout(this.#timer);
+    return ++this.#generation;
+  }
+
+  #current(generation) {
+    return generation === this.#generation && hasPassword();
+  }
+
+  #follow(job, generation) {
+    this.#present(job);
+    return this.#poll(job.job_id, generation);
+  }
+
+  async #poll(id, generation) {
+    if (!this.#current(generation)) return false;
+    try {
+      const job = await api(this.#jobUrl(id));
+      if (!this.#current(generation)) return false;
+      this.#present(job);
+      if (isAnalysisActive(job.status)) {
+        this.#timer = setTimeout(() => this.#poll(id, generation), pollDelay);
+      } else {
+        this.#notifyFinished(job);
+      }
+      return true;
+    } catch (error) {
+      if (this.#current(generation))
+        this.#showError(error, "Could not read playlist progress");
+      return false;
+    }
+  }
+
+  async #submit(endpoint, options, failure) {
+    const id = this.#job.job_id;
+    const generation = this.#interrupt();
+    const controls = [
+      this.stop,
+      ...this.output.querySelectorAll(".new-wine-choice button"),
+    ].filter((control) => !control.disabled);
+    for (const control of controls) control.disabled = true;
+    try {
+      const job = await api(`${this.#jobUrl(id)}/${endpoint}`, options);
+      if (this.#current(generation)) await this.#follow(job, generation);
+    } catch (error) {
+      if (!this.#current(generation)) return;
+      for (const control of controls) control.disabled = false;
+      showToast(error.detail || failure, "err");
+      this.#timer = setTimeout(() => this.#poll(id, generation), pollDelay);
+    }
+  }
+
+  #showError(error, message) {
+    delete this.output.dataset.trackMatchRequest;
+    renderError(this.output, error);
+    setBusy(this.start, false);
+    showToast(message, "err");
+  }
+
+  #notifyFinished(job) {
+    if (job.status === "completed") showToast(this.config.finished, "ok");
+    else if (job.status === "cancelled" || job.status === "paused") {
+      showToast(job.detail || "Playlist routine stopped", "ok");
+    } else {
+      showToast("Playlist routine " + job.status, "err");
+    }
+  }
+
+  #present(job) {
+    this.#job = job;
+    const active = isAnalysisActive(job.status);
+    this.dryRun.checked = Boolean(job.dry_run);
+    if (this.config.lockDryRun) this.dryRun.disabled = active;
+    this.stop.hidden = !active;
+    this.stop.disabled = job.status === "cancelling";
+    if (active && !this.start.disabled) setBusy(this.start, true, "Running…");
+    if (!active && this.start.dataset.busy === "true")
+      setBusy(this.start, false);
+    if (retainMatchingPrompt(this.output, job)) return;
+    renderResult(
+      this.output,
+      `<div class="analysis-state">${esc(job.detail || job.status)}</div>` +
+        this.config.describe(job) +
+        playlistSummary(job) +
+        this.config.selections(job) +
+        trackMatchChoice(this.config.kind, job) +
+        renderLog(job.logs || []),
+    );
+    const log = this.output.querySelector(".analysis-log");
+    log.scrollTop = log.scrollHeight;
+  }
+}

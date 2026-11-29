@@ -165,18 +165,8 @@ def test_blast_and_daily_controls_support_cancellation_and_release_restore(
     assert 'id="blastArtistsDryRun" checked' in response.text
     assert 'class="blast-artist-row"' in response.text
     assert 'id="dailyMindRadioDryRun" checked' in response.text
-    assert 'cancelAction: "cancelBlast"' in response.text
-    assert 'cancelAction: "cancelBlastArtists"' in response.text
-    assert 'cancelAction: "cancelDailyMindRadio"' in response.text
-    assert 'basePath: "/commands/blast-from-the-past-artists"' in response.text
-    assert (
-        'q.set("dry_run", document.getElementById("blastDryRun").checked)'
-        in response.text
-    )
-    assert 'document.getElementById("blastArtistsDryRun").checked' in response.text
-    assert 'document.getElementById("dailyMindRadioDryRun").checked' in response.text
-    assert "job.dormant_artist_results" in response.text
-    assert 'config.basePath + "-jobs/" + job.job_id + "/cancel"' in response.text
+    assert 'id="blastArtistsProgress"' in response.text
+    assert 'from "/cockpit/assets/recovery-v1.js"' in response.text
     assert "spotify-manager-release-check-state-v1" in response.text
     assert "reconcileReleaseCheckState" in response.text
     assert "await syncReleaseCheckStateCache()" in response.text
@@ -560,8 +550,8 @@ def test_main_page_places_playlist_routines_in_expected_order(
     assert 'id="foundArtCount"' in response.text
     assert 'value="20"' in response.text
     assert 'data-action="startFoundArt"' in response.text
-    assert 'basePath: "/commands/found-art"' in response.text
-    assert "restoreActiveFoundArtJobs();" in response.text
+    assert 'path: "/commands/found-art"' in response.text
+    assert "foundArtJob.restore();" in response.text
     assert 'id="releaseCheckDryRun" checked' in response.text
     assert 'data-action="startReleaseCheck"' in response.text
     assert 'data-action="releaseCheckSearch"' in response.text

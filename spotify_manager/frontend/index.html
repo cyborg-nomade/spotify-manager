@@ -227,7 +227,8 @@
             title="Stop dormant-artist recovery" aria-label="Stop dormant-artist recovery">×</button>
         </div>
       </div>
-      <div class="analysis-progress" id="blastProgress"></div>
+      <div class="analysis-progress" id="blastProgress" role="region" aria-label="Blast progress"></div>
+      <div class="analysis-progress" id="blastArtistsProgress" role="region" aria-label="Dormant artist recovery progress"></div>
     </section>
 
     <section class="card" id="dailyMindRadioCard">
@@ -545,18 +546,15 @@
 import { api, downloadAttachment, hasPassword } from "/cockpit/assets/requests-v1.js";
 import { bindSession, checkHealth } from "/cockpit/assets/session-v1.js";
 import { loadServerFilesStatus, renderSharedStateStatus, setMirrorMode } from "/cockpit/assets/signal-board-v1.js";
+import { esc, isAnalysisActive, renderError, renderResult, setBusy, showToast } from "/cockpit/assets/ui-v1.js";
+import { anniversaryDates, PlaylistJob, retainMatchingPrompt, trackMatchChoice } from "/cockpit/assets/playlist-job-v1.js";
+import { recoveryActions, recoveryJob, resetRecoveryJobs, restoreRecoveryJobs } from "/cockpit/assets/recovery-v1.js";
 
 (function () {
   "use strict";
   var RELEASE_CHECK_STATE_KEY = "spotify-manager-release-check-state-v1";
   var app = document.getElementById("app");
-  var toast = document.getElementById("toast");
-  var toastTimer = null;
   var analysisJobs = {};
-  var blastJob = null;
-  var blastArtistJob = null;
-  var dailyMindRadioJob = null;
-  var foundArtJob = null;
   var sauvignonJob = null;
   var newKidsJob = null;
   var queueJob = null;
@@ -579,19 +577,6 @@ import { loadServerFilesStatus, renderSharedStateStatus, setMirrorMode } from "/
   var sharedStateEditorNamespace = "";
   var sharedStateEditorMode = "guided";
   var sharedStateWorkingValue = {};
-
-  function showToast(msg, kind) {
-    toast.textContent = msg;
-    toast.className = "toast show" + (kind ? " " + kind : "");
-    clearTimeout(toastTimer);
-    toastTimer = setTimeout(function () { toast.className = "toast"; }, 3200);
-  }
-
-  function esc(s) {
-    return String(s == null ? "" : s).replace(/[&<>"']/g, function (c) {
-      return { "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c];
-    });
-  }
 
   function cachedReleaseCheckState() {
     try {
@@ -659,29 +644,6 @@ import { loadServerFilesStatus, renderSharedStateStatus, setMirrorMode } from "/
     }
     cacheReleaseCheckState(server);
     return server;
-  }
-
-  function setBusy(btn, busy, label) {
-    if (!btn) return;
-    btn.dataset.busy = busy ? "true" : "false";
-    if (busy) {
-      btn.dataset.label = btn.innerHTML;
-      btn.dataset.title = btn.getAttribute("title") || "";
-      btn.dataset.ariaLabel = btn.getAttribute("aria-label") || "";
-      btn.innerHTML = '<span class="spinner"></span>';
-      btn.title = label || "Working…";
-      btn.setAttribute("aria-label", label || "Working…");
-      btn.disabled = true;
-    } else {
-      btn.innerHTML = btn.dataset.label || btn.innerHTML;
-      btn.title = btn.dataset.title || "";
-      if (btn.dataset.ariaLabel) {
-        btn.setAttribute("aria-label", btn.dataset.ariaLabel);
-      } else {
-        btn.removeAttribute("aria-label");
-      }
-      btn.disabled = btn.dataset.flushBlocked === "true";
-    }
   }
 
   function createTerminalTrigger(scope) {
@@ -804,14 +766,6 @@ import { loadServerFilesStatus, renderSharedStateStatus, setMirrorMode } from "/
         }
       });
     });
-  }
-
-  function renderResult(el, html) {
-    el.innerHTML = html;
-    el.classList.add("show");
-  }
-  function renderError(el, err) {
-    renderResult(el, '<div class="kv" style="color:var(--red)">✕ ' + esc(err.detail || "Error") + "</div>");
   }
 
   function stateEditorValue(documentState, namespace) {
@@ -1136,10 +1090,6 @@ import { loadServerFilesStatus, renderSharedStateStatus, setMirrorMode } from "/
     await downloadAttachment("/state/export", "spotify-manager-state.json");
   }
 
-  function isAnalysisActive(status) {
-    return ["queued", "running", "waiting", "cancelling"].indexOf(status) !== -1;
-  }
-
   function renderAnalysisJob(mode, job) {
     var out = document.getElementById("analysis-" + mode);
     var starts = document.querySelectorAll('[data-action="analysis"][data-mode="' + mode + '"]');
@@ -1245,186 +1195,19 @@ import { loadServerFilesStatus, renderSharedStateStatus, setMirrorMode } from "/
     }
   }
 
-  function playlistJobConfig(kind) {
-    if (kind === "blastArtists") {
-      return {
-        progressId: "blastProgress",
-        action: "startBlastArtists",
-        cancelAction: "cancelBlastArtists",
-        basePath: "/commands/blast-from-the-past-artists",
-        command: "blast_from_the_past_artists",
-        finished: "Dormant artists added",
-      };
-    }
-    if (kind === "daily") {
-      return {
-        progressId: "dailyMindRadioProgress",
-        action: "startDailyMindRadio",
-        cancelAction: "cancelDailyMindRadio",
-        basePath: "/commands/daily-mind-radio",
-        command: "daily_mind_radio",
-        finished: "Daily Mind Radio finished",
-      };
-    }
-    if (kind === "found") {
-      return {
-        progressId: "foundArtProgress",
-        action: "startFoundArt",
-        cancelAction: "cancelFoundArt",
-        basePath: "/commands/found-art",
-        command: "found_art",
-        finished: "Found Art finished",
-      };
-    }
-    return {
-      progressId: "blastProgress",
-      action: "startBlast",
-      cancelAction: "cancelBlast",
-      basePath: "/commands/blast-from-the-past",
-      command: "blast_from_the_past",
-      finished: "Blast from the Past finished",
-    };
+  function describeFoundArt(job) {
+    var dates = anniversaryDates(job);
+    if (!job.week_start) return dates;
+    return dates + '<div class="playlist-dates">' +
+      '<div>Listening week: ' + esc(job.week_start) + '</div>' +
+      '<div>History: ' + esc(job.history_scrobbles || 0) + ' scrobbles across ' +
+        esc(job.history_tracks || 0) + ' tracks · ' +
+        esc(job.live_scrobbles_added || 0) + ' new</div>' +
+      '<div>Candidates: ' + esc(job.candidate_count || 0) + '</div></div>';
   }
 
-  function rememberPlaylistJob(kind, job) {
-    if (kind === "blastArtists") blastArtistJob = job;
-    else if (kind === "daily") dailyMindRadioJob = job;
-    else if (kind === "found") foundArtJob = job;
-    else blastJob = job;
-  }
-
-  function matchingJobConfig(kind) {
-    if (kind === "newYear") return { basePath: "/commands/new-year", endpoint: "match" };
-    if (kind === "sauvignon") return { basePath: "/commands/fill-sauvignon-from-lastfm", endpoint: "match" };
-    if (kind === "somethingOld") return { basePath: "/commands/something-old", endpoint: "match" };
-    if (kind === "palace") return { basePath: "/commands/fill-palace-of-memory", endpoint: "match" };
-    var config = playlistJobConfig(kind);
-    config.endpoint = kind === "found" ? "match" : "choice";
-    return config;
-  }
-
-  function renderMatchingJob(kind, job) {
-    if (kind === "newYear") renderNewYearJob(job);
-    else if (kind === "sauvignon") renderSauvignonJob(job);
-    else if (kind === "somethingOld") renderSomethingOldJob(job);
-    else if (kind === "palace") renderPalaceOfMemoryJob(job);
-    else { rememberPlaylistJob(kind, job); renderPlaylistJob(kind, job); }
-  }
-
-  function retainMatchingPrompt(out, job) {
-    var requestId = job.track_match_pending_choice && job.track_match_pending_choice.request_id;
-    if (requestId && out.dataset.trackMatchRequest === requestId) return true;
-    out.dataset.trackMatchRequest = requestId || "";
-    return false;
-  }
-
-  function trackMatchChoice(kind, job) {
-    var choice = job.track_match_pending_choice;
-    if (!choice) return "";
-    var attributes = 'data-kind="' + esc(kind) + '" data-job-id="' + esc(job.job_id) +
-      '" data-request-id="' + esc(choice.request_id) + '"';
-    var albumMode = choice.kind === "album";
-    var options = albumMode ? choice.albums : choice.candidates;
-    var candidates = (options || []).map(function (candidate, index) {
-      var title = albumMode ? candidate.album : candidate.track;
-      var detail = albumMode ? candidate.release_date + " · " + candidate.release_type : candidate.album || "(no album)";
-      return '<div class="blast-selection"><button class="ghost new-wine-option" ' +
-        'data-action="trackMatchChoice" ' + attributes + ' data-choice="' + esc(candidate.spotify_id) + '">' +
-        '<span class="new-wine-option-name">' + esc(index + 1) + '. ' + esc(title) + '</span>' +
-        '<span class="new-wine-option-meta">' + esc((candidate.artists || []).join(", ")) + ' · ' + esc(detail) +
-        '</span></button><a href="' + esc(candidate.url) + '" target="_blank" rel="noopener noreferrer" ' +
-        'aria-label="Open ' + esc(title) + ' in Spotify">Open in Spotify</a></div>';
-    }).join("");
-    return '<div class="new-wine-choice"><div class="new-wine-choice-title">' + (albumMode ? 'Choose a Spotify album' : 'Choose a Spotify match') + '</div>' +
-      '<div class="playlist-dates">' + esc(choice.scrobble) + '</div><div class="new-wine-options track-match-options">' +
-      (candidates || '<p>Spotify returned no usable ' + (albumMode ? 'album' : 'track') + ' results.</p>') + '</div>' +
-      '<div class="new-wine-controls endpoint-controls"><button class="ghost" data-action="trackMatchChoice" ' + attributes +
-      ' data-choice="">' + (kind === 'newYear' ? 'No match · drop this entry' : 'No match') + '</button><button class="danger" data-action="cancelTrackMatch" ' +
-      attributes + '>Cancel routine</button></div></div>';
-  }
-
-  function renderPlaylistJob(kind, job) {
-    var config = playlistJobConfig(kind);
-    var out = document.getElementById(config.progressId);
-    if (retainMatchingPrompt(out, job)) return;
-    var start = document.querySelector('[data-action="' + config.action + '"]');
-    var cancel = config.cancelAction
-      ? document.querySelector('[data-action="' + config.cancelAction + '"]')
-      : null;
-    var dryRunControl = kind === "blastArtists"
-      ? document.getElementById("blastArtistsDryRun")
-      : kind === "daily"
-      ? document.getElementById("dailyMindRadioDryRun")
-      : kind === "blast"
-      ? document.getElementById("blastDryRun")
-      : kind === "found"
-      ? document.getElementById("foundArtDryRun")
-      : null;
-    if (dryRunControl) {
-      dryRunControl.checked = Boolean(job.dry_run);
-      if (kind === "found") dryRunControl.disabled = isAnalysisActive(job.status);
-    }
-    var summary = "";
-    if (typeof job.added === "number" &&
-        typeof job.playlist_length_before === "number" &&
-        typeof job.playlist_length_after === "number") {
-      summary = '<div class="blast-summary">' +
-        '<div><strong>' + esc(job.added) + '</strong><span>' +
-          (job.dry_run ? 'Would add' : 'Added') + '</span></div>' +
-        '<div><strong>' + esc(job.playlist_length_before) + '</strong><span>Before</span></div>' +
-        '<div><strong>' + esc(job.playlist_length_after) + '</strong><span>After</span></div>' +
-        '</div>';
-    }
-    var dateSummary = "";
-    if (job.target_dates && job.target_dates.length) {
-      dateSummary = '<div class="playlist-dates"><div>Anniversaries: ' +
-        esc(job.target_dates.join(", ")) + '</div>';
-      if (job.missing_dates && job.missing_dates.length) {
-        dateSummary += '<div class="skipped">No scrobbles: ' +
-          esc(job.missing_dates.join(", ")) + '</div>';
-      }
-      dateSummary += '</div>';
-    }
-    if (kind === "blastArtists" && job.dormant_artist_years &&
-        job.dormant_artist_years.length) {
-      dateSummary = '<div class="playlist-dates"><div>History years: ' +
-        esc(job.dormant_artist_years.join(", ")) + '</div>' +
-        '<div>Excluded current year: ' + esc(job.dormant_artist_current_year) +
-        ' · candidates: ' + esc(job.candidate_count || 0) +
-        ' · already represented: ' + esc(job.dormant_artist_represented || 0) +
-        '</div></div>';
-    }
-    var foundSummary = "";
-    if (kind === "found" && job.week_start) {
-      foundSummary = '<div class="playlist-dates">' +
-        '<div>Listening week: ' + esc(job.week_start) + '</div>' +
-        '<div>History: ' + esc(job.history_scrobbles || 0) + ' scrobbles across ' +
-          esc(job.history_tracks || 0) + ' tracks · ' +
-          esc(job.live_scrobbles_added || 0) + ' new</div>' +
-        '<div>Candidates: ' + esc(job.candidate_count || 0) + '</div></div>';
-    }
-    var selections = kind === "blastArtists"
-      ? (job.dormant_artist_results || []).map(function (item) {
-        var actionClass = String(item.action || "").replace(/\s+/g, "-");
-        var action = job.dry_run && item.action === "added"
-          ? "would add"
-          : item.action;
-        var target = item.track
-          ? (item.spotify_artist + " · " + item.track)
-          : (item.spotify_artist || "No unambiguous Spotify mapping");
-        return '<div class="blast-selection">' +
-          '<div class="blast-selection-title">' + esc(item.artist) + '</div>' +
-          '<div class="blast-selection-match">' + esc(target) + '</div>' +
-          '<div class="blast-selection-meta">' + esc(item.scrobbles) +
-            ' scrobbles' +
-            (typeof item.popularity === "number"
-              ? ' · popularity ' + esc(item.popularity)
-              : '') +
-            ' · <span class="blast-action ' + esc(actionClass) + '">' +
-              esc(action) + '</span></div></div>';
-      }).join("")
-      : kind === "found"
-      ? (job.found_art_results || []).map(function (item) {
+  function foundArtSelections(job) {
+    return (job.found_art_results || []).map(function (item) {
         var actionClass = String(item.action || "").replace(/\s+/g, "-");
         var trackScore = typeof item.track_similarity === "number"
           ? Math.round(item.track_similarity * 100) + "% Spotify match"
@@ -1442,150 +1225,38 @@ import { loadServerFilesStatus, renderSharedStateStatus, setMirrorMode } from "/
             (trackScore ? ' · ' + esc(trackScore) : '') +
             ' · <span class="blast-action ' + esc(actionClass) + '">' +
               esc(item.action) + '</span></div></div>';
-      }).join("")
-      : (job.selections || []).map(function (item) {
-      var actionClass = String(item.action || "").replace(/\s+/g, "-");
-      var action = job.dry_run && item.action === "added" ? "would add" : item.action;
-      var trackScore = typeof item.track_similarity === "number"
-        ? Math.round(item.track_similarity * 100) + "% track"
-        : "";
-      var albumScore = typeof item.album_similarity === "number"
-        ? Math.round(item.album_similarity * 100) + "% album"
-        : "album n/a";
-      var liked = item.liked === true ? "liked" : (item.liked === false ? "unliked" : "");
-      var match = item.spotify_match || "No qualifying Spotify match";
-      return '<div class="blast-selection">' +
-        '<div class="blast-selection-title">' + esc(item.selected_date) + ' · ' + esc(item.lastfm_scrobble) + '</div>' +
-        '<div class="blast-selection-match">' + esc(match) + '</div>' +
-        '<div class="blast-selection-meta">page ' + esc(item.page) + '/' + esc(item.total_pages) +
-          ' · ' + esc(item.direction) + ' · #' + esc(item.position) +
-          (liked ? ' · ' + esc(liked) : '') +
-          (trackScore ? ' · ' + esc(trackScore) : '') + ' · ' + esc(albumScore) +
-          ' · <span class="blast-action ' + esc(actionClass) + '">' + esc(action) + '</span></div>' +
-        '</div>';
-    }).join("");
-    var logRows = (job.logs || []).map(function (entry) {
-      var timestamp = new Date(entry.timestamp);
-      var time = isNaN(timestamp.getTime())
-        ? ""
-        : timestamp.toLocaleTimeString([], { hour: "2-digit", minute: "2-digit", second: "2-digit" });
-      return '<div class="analysis-log-line" data-sequence="' + esc(entry.sequence) + '">' +
-        '<span class="analysis-log-time">' + esc(time) + '</span>' +
-        '<span class="analysis-log-message">' + esc(entry.message) + '</span></div>';
-    }).join("");
-    if (!logRows) {
-      logRows = '<div class="analysis-log-line"><span class="analysis-log-time"></span>' +
-        '<span class="analysis-log-message">Waiting for activity…</span></div>';
-    }
-    out.innerHTML = '<div class="analysis-state">' + esc(job.detail || job.status) + '</div>' +
-      dateSummary + foundSummary + summary + selections + trackMatchChoice(kind, job) +
-      '<div class="analysis-log" role="log" aria-live="polite">' + logRows + '</div>';
-    out.classList.add("show");
-    var log = out.querySelector(".analysis-log");
-    if (log) log.scrollTop = log.scrollHeight;
-    var active = isAnalysisActive(job.status);
-    if (cancel) {
-      cancel.hidden = !active;
-      cancel.disabled = job.status === "cancelling";
-    }
-    if (active && !start.disabled) setBusy(start, true, "Running…");
-    if (!active) setBusy(start, false);
+      }).join("");
   }
 
-  function renderBlastJob(job) {
-    renderPlaylistJob("blast", job);
+  var foundArtJob = new PlaylistJob({
+    kind: "found",
+    path: "/commands/found-art",
+    command: "found_art",
+    matchEndpoint: "match",
+    outputId: "foundArtProgress",
+    startAction: "startFoundArt",
+    stopAction: "cancelFoundArt",
+    dryRunId: "foundArtDryRun",
+    lockDryRun: true,
+    reconnected: "Reconnected to Found Art",
+    startError: "Could not start Found Art",
+    finished: "Found Art finished",
+    describe: describeFoundArt,
+    selections: foundArtSelections,
+  });
+
+  function matchingJobConfig(kind) {
+    if (kind === "newYear") return { basePath: "/commands/new-year", endpoint: "match" };
+    if (kind === "sauvignon") return { basePath: "/commands/fill-sauvignon-from-lastfm", endpoint: "match" };
+    if (kind === "somethingOld") return { basePath: "/commands/something-old", endpoint: "match" };
+    if (kind === "palace") return { basePath: "/commands/fill-palace-of-memory", endpoint: "match" };
   }
 
-  function renderDailyMindRadioJob(job) {
-    renderPlaylistJob("daily", job);
-  }
-
-  async function pollPlaylistJob(kind, jobId) {
-    var config = playlistJobConfig(kind);
-    try {
-      var job = await api(config.basePath + "-jobs/" + jobId);
-      rememberPlaylistJob(kind, job);
-      renderPlaylistJob(kind, job);
-      if (isAnalysisActive(job.status)) {
-        setTimeout(function () { pollPlaylistJob(kind, jobId); }, 1500);
-      } else if (job.status === "completed") {
-        showToast(config.finished, "ok");
-      } else if (job.status === "cancelled" || job.status === "paused") {
-        showToast(job.detail || "Playlist routine stopped", "ok");
-      } else {
-        showToast("Playlist routine " + job.status, "err");
-      }
-    } catch (e) {
-      var out = document.getElementById(config.progressId);
-      var start = document.querySelector('[data-action="' + config.action + '"]');
-      renderError(out, e);
-      setBusy(start, false);
-      showToast("Could not read playlist progress", "err");
-    }
-  }
-
-  async function restoreActivePlaylistJobs(kind) {
-    var config = playlistJobConfig(kind);
-    try {
-      var jobs = await api(config.basePath + "-jobs");
-      if (!jobs.length) return;
-      var job = jobs[jobs.length - 1];
-      rememberPlaylistJob(kind, job);
-      renderPlaylistJob(kind, job);
-      pollPlaylistJob(kind, job.job_id);
-      showToast("Reconnected to playlist routine", "ok");
-    } catch (e) {
-      if (e.status !== 401) showToast("Could not restore playlist progress", "err");
-    }
-  }
-
-  function pollBlast(jobId) {
-    return pollPlaylistJob("blast", jobId);
-  }
-
-  function renderActiveBlastJob(job) {
-    blastJob = job;
-    renderBlastJob(job);
-  }
-
-  function restoreActiveBlastJobs() {
-    return restoreActivePlaylistJobs("blast");
-  }
-
-  function restoreActiveBlastArtistJobs() {
-    return restoreActivePlaylistJobs("blastArtists");
-  }
-
-  function restoreActiveDailyMindRadioJobs() {
-    return restoreActivePlaylistJobs("daily");
-  }
-
-  function restoreActiveFoundArtJobs() {
-    return restoreActivePlaylistJobs("found");
-  }
-
-  async function cancelPlaylistJob(kind, btn) {
-    var config = playlistJobConfig(kind);
-    var job = kind === "blastArtists"
-      ? blastArtistJob
-      : kind === "daily"
-      ? dailyMindRadioJob
-      : kind === "found"
-      ? foundArtJob
-      : blastJob;
-    if (!job || !job.job_id || !config.cancelAction) return;
-    btn.disabled = true;
-    try {
-      var updated = await api(
-        config.basePath + "-jobs/" + job.job_id + "/cancel",
-        { method: "POST" }
-      );
-      rememberPlaylistJob(kind, updated);
-      renderPlaylistJob(kind, updated);
-    } catch (e) {
-      btn.disabled = false;
-      showToast(e.detail || "Could not stop playlist routine", "err");
-    }
+  function renderMatchingJob(kind, job) {
+    if (kind === "newYear") renderNewYearJob(job);
+    else if (kind === "sauvignon") renderSauvignonJob(job);
+    else if (kind === "somethingOld") renderSomethingOldJob(job);
+    else if (kind === "palace") renderPalaceOfMemoryJob(job);
   }
 
   function renderSauvignonJob(job) {
@@ -4114,6 +3785,7 @@ import { loadServerFilesStatus, renderSharedStateStatus, setMirrorMode } from "/
   }
 
   var actions = {
+    ...recoveryActions,
     async flushModeControl(btn) { return changeFlushControl(btn); },
     async checkFlushMode(btn) { return checkFlushMode(btn); },
     editNewKidsPlan(btn) { editReleasePlan(btn); },
@@ -4221,17 +3893,6 @@ import { loadServerFilesStatus, renderSharedStateStatus, setMirrorMode } from "/
       setMirrorMode(btn.dataset.resource, btn.dataset.mirrorMode);
     },
 
-    blastMode(btn) {
-      var mode = btn.dataset.blastMode;
-      document.querySelectorAll('[data-action="blastMode"]').forEach(function (item) {
-        var active = item === btn;
-        item.classList.toggle("active", active);
-        item.setAttribute("aria-pressed", active ? "true" : "false");
-      });
-      document.getElementById("blastCountControl").hidden = mode !== "count";
-      document.getElementById("blastMaximumControl").hidden = mode !== "maximum";
-    },
-
     queueFillMode(btn) {
       var mode = btn.dataset.queueMode;
       document.querySelectorAll('[data-action="queueFillMode"]').forEach(function (item) {
@@ -4245,6 +3906,8 @@ import { loadServerFilesStatus, renderSharedStateStatus, setMirrorMode } from "/
 
     async trackMatchChoice(btn) {
       var kind = btn.dataset.kind;
+      var jobPanel = kind === "found" ? foundArtJob : recoveryJob(kind);
+      if (jobPanel) return jobPanel.choose(btn);
       var config = matchingJobConfig(kind);
       var group = btn.closest(".new-wine-choice");
       group.querySelectorAll("button").forEach(function (button) { button.disabled = true; });
@@ -4262,6 +3925,8 @@ import { loadServerFilesStatus, renderSharedStateStatus, setMirrorMode } from "/
 
     async cancelTrackMatch(btn) {
       var kind = btn.dataset.kind;
+      var jobPanel = kind === "found" ? foundArtJob : recoveryJob(kind);
+      if (jobPanel) return jobPanel.cancelMatch(btn);
       var config = matchingJobConfig(kind);
       btn.disabled = true;
       try {
@@ -4273,143 +3938,19 @@ import { loadServerFilesStatus, renderSharedStateStatus, setMirrorMode } from "/
       }
     },
 
-    async cancelFoundArt(btn) {
-      await cancelPlaylistJob("found", btn);
+    cancelFoundArt() {
+      return foundArtJob.cancel();
     },
 
-    async startBlast(btn) {
-      var selectedMode = document.querySelector('[data-action="blastMode"].active').dataset.blastMode;
-      var input = selectedMode === "count"
-        ? document.getElementById("blastCount")
-        : document.getElementById("blastMaximum");
-      var value = Number(input.value);
-      var out = document.getElementById("blastProgress");
-      if (!Number.isInteger(value) || value < 1) {
-        showToast("Enter a positive whole number", "err");
-        input.focus();
-        return;
-      }
-      var q = new URLSearchParams();
-      q.set(selectedMode === "count" ? "count" : "max_playlist_length", String(value));
-      q.set("dry_run", document.getElementById("blastDryRun").checked);
-      setBusy(btn, true, "Starting…");
-      try {
-        var job = await api("/commands/blast-from-the-past?" + q.toString(), { method: "POST" });
-        renderActiveBlastJob(job);
-        pollBlast(job.job_id);
-      } catch (e) {
-        var activeJobId = e.status === 409 && e.data && e.data.detail && e.data.detail.job_id;
-        var activeCommand = e.data && e.data.detail && e.data.detail.command;
-        if (activeJobId && activeCommand === "blast_from_the_past") {
-          await pollBlast(activeJobId);
-          showToast("Reconnected to playlist routine", "ok");
-          return;
-        }
-        renderError(out, e);
-        setBusy(btn, false);
-        showToast("Could not start playlist routine", "err");
-      }
-    },
-
-    async startBlastArtists(btn) {
-      var out = document.getElementById("blastProgress");
-      setBusy(btn, true, "Starting…");
-      try {
-        var q = new URLSearchParams({
-          dry_run: document.getElementById("blastArtistsDryRun").checked,
-        });
-        var job = await api(
-          "/commands/blast-from-the-past-artists?" + q.toString(),
-          { method: "POST" }
-        );
-        rememberPlaylistJob("blastArtists", job);
-        renderPlaylistJob("blastArtists", job);
-        pollPlaylistJob("blastArtists", job.job_id);
-      } catch (e) {
-        var detail = e.data && e.data.detail;
-        var activeJobId = e.status === 409 && detail && detail.job_id;
-        if (activeJobId && detail.command === "blast_from_the_past_artists") {
-          await pollPlaylistJob("blastArtists", activeJobId);
-          showToast("Reconnected to dormant-artist recovery", "ok");
-          return;
-        }
-        renderError(out, e);
-        setBusy(btn, false);
-        showToast("Could not start dormant-artist recovery", "err");
-      }
-    },
-
-    async startDailyMindRadio(btn) {
-      var out = document.getElementById("dailyMindRadioProgress");
-      setBusy(btn, true, "Starting…");
-      try {
-        var q = new URLSearchParams({
-          dry_run: document.getElementById("dailyMindRadioDryRun").checked,
-        });
-        var job = await api(
-          "/commands/daily-mind-radio?" + q.toString(),
-          { method: "POST" }
-        );
-        dailyMindRadioJob = job;
-        renderDailyMindRadioJob(job);
-        pollPlaylistJob("daily", job.job_id);
-      } catch (e) {
-        var detail = e.data && e.data.detail;
-        var activeJobId = e.status === 409 && detail && detail.job_id;
-        if (activeJobId && detail.command === "daily_mind_radio") {
-          await pollPlaylistJob("daily", activeJobId);
-          showToast("Reconnected to Daily Mind Radio", "ok");
-          return;
-        }
-        renderError(out, e);
-        setBusy(btn, false);
-        showToast("Could not start Daily Mind Radio", "err");
-      }
-    },
-
-    async cancelBlast(btn) {
-      return cancelPlaylistJob("blast", btn);
-    },
-
-    async cancelBlastArtists(btn) {
-      return cancelPlaylistJob("blastArtists", btn);
-    },
-
-    async cancelDailyMindRadio(btn) {
-      return cancelPlaylistJob("daily", btn);
-    },
-
-    async startFoundArt(btn) {
+    startFoundArt() {
       var input = document.getElementById("foundArtCount");
-      var dryRun = document.getElementById("foundArtDryRun").checked;
       var count = Number(input.value);
-      var out = document.getElementById("foundArtProgress");
       if (!Number.isInteger(count) || count < 1) {
         showToast("Enter a positive whole number", "err");
         input.focus();
         return;
       }
-      var q = new URLSearchParams();
-      q.set("count", String(count));
-      q.set("dry_run", String(dryRun));
-      setBusy(btn, true, "Starting…");
-      try {
-        var job = await api("/commands/found-art?" + q.toString(), { method: "POST" });
-        foundArtJob = job;
-        renderPlaylistJob("found", job);
-        pollPlaylistJob("found", job.job_id);
-      } catch (e) {
-        var detail = e.data && e.data.detail;
-        var activeJobId = e.status === 409 && detail && detail.job_id;
-        if (activeJobId && detail.command === "found_art") {
-          await pollPlaylistJob("found", activeJobId);
-          showToast("Reconnected to Found Art", "ok");
-          return;
-        }
-        renderError(out, e);
-        setBusy(btn, false);
-        showToast("Could not start Found Art", "err");
-      }
+      return foundArtJob.launch(new URLSearchParams({ count, dry_run: foundArtJob.dryRun.checked }));
     },
 
     async startSauvignon(btn) {
@@ -5504,10 +5045,8 @@ import { loadServerFilesStatus, renderSharedStateStatus, setMirrorMode } from "/
     }
     if (!hasPassword()) return;
     restoreActiveAnalysisJobs();
-    restoreActiveBlastJobs();
-    restoreActiveBlastArtistJobs();
-    restoreActiveDailyMindRadioJobs();
-    restoreActiveFoundArtJobs();
+    restoreRecoveryJobs();
+    foundArtJob.restore();
     restoreActiveSauvignonJobs();
     restoreActiveReleaseCheckJobs();
     restoreActiveDiscographyJobs();
@@ -5524,7 +5063,14 @@ import { loadServerFilesStatus, renderSharedStateStatus, setMirrorMode } from "/
     restoreActiveNewYearJobs();
   }
 
-  bindSession({ onUnlock: startCockpit, notify: showToast });
+  bindSession({
+    onUnlock: startCockpit,
+    onLock() {
+      resetRecoveryJobs();
+      foundArtJob.reset();
+    },
+    notify: showToast,
+  });
 })();
 </script>
 </body>
