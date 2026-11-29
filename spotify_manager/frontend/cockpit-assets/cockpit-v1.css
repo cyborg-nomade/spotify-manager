@@ -22,15 +22,22 @@
 .card {
   min-width: 0;
   background: var(--surface);
-  border: 1px solid var(--border);
+  border: 1px solid var(--panel-edge);
   border-radius: var(--radius);
   padding: 12px;
+  box-shadow: var(--panel-relief);
+}
+.cockpit-grid h2,
+#stateDialog h2 {
+  color: var(--text);
+  font-size: 1.25rem;
+  font-weight: 700;
+  font-variant-caps: all-small-caps;
+  line-height: 1.1;
+  letter-spacing: 0.045em;
 }
 .card h2 {
   margin: 0 0 8px;
-  color: var(--text);
-  font-size: 0.98rem;
-  font-weight: 600;
 }
 .row {
   display: flex;
@@ -584,7 +591,6 @@ details.commands[open] summary::after {
 }
 .state-dialog-header h2 {
   margin: 0;
-  font-size: 0.86rem;
 }
 #stateNamespaceSelect {
   width: min(280px, 42vw);
@@ -753,9 +759,10 @@ details.commands[open] summary::after {
 .macro-module {
   min-width: 0;
   padding: 5px;
-  border: 1px solid var(--border);
+  border: 1px solid var(--panel-edge);
   border-radius: var(--radius);
   background: var(--surface-deep);
+  box-shadow: var(--panel-relief);
 }
 .macro-header {
   display: flex;
@@ -768,9 +775,6 @@ details.commands[open] summary::after {
 }
 .macro-header h2 {
   margin: 0;
-  font-size: 0.9rem;
-  font-weight: 600;
-  color: var(--text);
 }
 .macro-header span {
   font-size: 0.65rem;
@@ -907,7 +911,8 @@ details.commands[open] summary::after {
   min-width: var(--control-half);
   height: 28px;
   padding: 2px;
-  color: #1b1d1a;
+  color: var(--accent);
+  background: var(--inlay);
   font-family: var(--mono);
 }
 .palace-settings {
@@ -945,16 +950,6 @@ details.commands[open] summary::after {
 #palaceOfMemoryCard.settings-open .palace-settings {
   display: flex;
 }
-.settings-trigger[aria-pressed="true"] {
-  color: #f9ebe3;
-  border-color: #762b2d;
-  background: linear-gradient(
-    180deg,
-    #d15a58 0%,
-    var(--key-red) 60%,
-    #87282b 100%
-  );
-}
 .panel-strip + .analysis-progress.show,
 .panel-strip + .result.show {
   border-top: 1px solid rgba(220, 225, 216, 0.18);
@@ -966,19 +961,16 @@ details.commands[open] summary::after {
   min-width: var(--control-half);
   height: 28px;
   padding: 2px;
-  color: #bcdbc2;
-  border-color: #405347;
-  background: linear-gradient(180deg, #28302b 0%, #141916 100%);
+  color: var(--accent);
+  background: var(--inlay);
   font-family: var(--mono);
   font-size: 0.66rem;
   line-height: 1;
-  box-shadow:
-    inset 0 1px 0 #465149,
-    0 2px 0 #080b09;
 }
-.terminal-trigger[aria-pressed="true"] {
-  color: #101711;
-  background: var(--green);
+.terminal-trigger[aria-pressed="true"],
+.settings-trigger[aria-pressed="true"] {
+  color: var(--on-selected);
+  background: var(--selected);
 }
 .card:has(.terminal-trigger:hover) .analysis-log,
 .card:has(.terminal-trigger:focus-visible) .analysis-log,
@@ -1107,6 +1099,11 @@ details.commands[open] summary::after {
   }
   .state-field-boolean {
     justify-content: flex-start;
+  }
+}
+@media (max-width: 460px) {
+  .flush-mode-controls .mode-switch {
+    flex-basis: 100%;
   }
 }
 @media (max-width: 380px) {

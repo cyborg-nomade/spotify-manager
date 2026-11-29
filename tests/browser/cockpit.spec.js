@@ -52,7 +52,7 @@ test("the password gate protects cockpit data and remembers only the selected ta
   await expect(page.locator("#app")).toBeHidden();
 });
 
-test("Dead Air keeps the source controls visible and avoids page overflow", async ({
+test("Dead Air keeps the phone navigation on one line and panel headings consistent", async ({
   page,
 }) => {
   await openCockpit(page);
@@ -69,11 +69,34 @@ test("Dead Air keeps the source controls visible and avoids page overflow", asyn
   await expect(
     page.getByRole("heading", { name: "Data signal board" }),
   ).toBeVisible();
-  for (const width of [1440, 960, 390, 320]) {
+  const headingStyles = await page
+    .locator("#cockpitMain h2, #stateDialog h2")
+    .evaluateAll((headings) => {
+      const styles = headings.map((heading) => {
+        const { fontSize, fontVariantCaps } = getComputedStyle(heading);
+        return `${fontSize} ${fontVariantCaps}`;
+      });
+      return [...new Set(styles)];
+    });
+  expect(headingStyles).toEqual(["20px all-small-caps"]);
+  for (const width of [1440, 960, 768, 390, 320]) {
     await page.setViewportSize({ width, height: 900 });
     expect(
       await page.evaluate(() => document.documentElement.scrollWidth),
     ).toBe(width);
+    if (width <= 950) {
+      const layout = await navigation.evaluate((bar) => {
+        const rows = Array.from(bar.children, (item) => {
+          const { top, height } = item.getBoundingClientRect();
+          return Math.round(top + height / 2);
+        });
+        return {
+          rows: new Set(rows).size,
+          fits: bar.scrollWidth === bar.clientWidth,
+        };
+      });
+      expect(layout).toEqual({ rows: 1, fits: true });
+    }
     await expect(
       page.getByRole("button", { name: "Download", exact: true }),
     ).toBeVisible();
