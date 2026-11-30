@@ -27,6 +27,9 @@
   gap: var(--space);
   align-items: start;
 }
+.cockpit-column {
+  display: contents;
+}
 .card {
   min-width: 0;
   background: var(--panel-glass);
@@ -985,7 +988,72 @@ details.commands[open] summary::after {
     transform: translateX(230%);
   }
 }
-@media (min-width: 64rem) {
+@media (min-width: 64rem) and (pointer: fine) {
+  .cockpit-grid {
+    grid-template-columns: minmax(0, 1.12fr) minmax(0, 1fr);
+  }
+  .cockpit-column {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr);
+    gap: var(--space);
+    min-width: 0;
+  }
+  .lookup-module {
+    grid-column: 1 / -1;
+  }
+  .recovery-grid,
+  .discovery-grid,
+  .listening-grid,
+  .albums-grid {
+    grid-template-columns: minmax(0, 1fr);
+  }
+  .lookup-grid {
+    grid-template-columns: repeat(3, minmax(0, 1fr));
+  }
+  #albumEvaluationCard .panel-strip {
+    grid-template-columns: minmax(0, 1fr) 7rem auto;
+  }
+  #albumEvaluationCard .panel-strip > label[for="albumReference"] {
+    grid-area: 2 / 1;
+  }
+  #albumEvaluationCard .panel-strip > label[for="threshold"] {
+    grid-area: 2 / 2 / auto / -1;
+  }
+  #albumEvaluationCard #albumReference {
+    grid-area: 3 / 1;
+  }
+  #albumEvaluationCard #threshold {
+    grid-area: 3 / 2;
+  }
+  #albumEvaluationCard .btns {
+    grid-area: 3 / 3;
+  }
+  .panel-strip {
+    row-gap: var(--small-gap);
+  }
+  .panel-strip > .inline:not(:first-of-type) {
+    margin-inline-start: 0 !important;
+  }
+  .panel-strip > .blast-control input {
+    width: 3.35rem;
+  }
+  #blastCard .panel-strip {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr) auto;
+    column-gap: var(--space);
+  }
+  #blastCard .panel-strip > h2 {
+    padding-block-start: 0;
+  }
+  #blastCard :is(.blast-target-row, .blast-run-row, .blast-artist-row) {
+    justify-content: flex-end;
+  }
+  #blastCard :is(.blast-run-row, .blast-artist-row) > .inline {
+    margin-inline-end: 0;
+  }
+}
+
+@media (min-width: 64rem) and (not (pointer: fine)) {
   .cockpit-grid {
     grid-template-columns: minmax(0, 1fr) minmax(0, 1.16fr);
   }

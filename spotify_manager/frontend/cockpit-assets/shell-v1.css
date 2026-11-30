@@ -624,6 +624,26 @@ button.nav-button:not(:disabled):hover,
   }
 }
 
+@media (min-width: 64rem) and (pointer: fine) {
+  :root {
+    --content-width: 84rem;
+  }
+
+  .signal-file-row {
+    grid-template-columns: minmax(0, 1fr) minmax(12rem, 0.8fr) 22rem;
+    column-gap: var(--space);
+  }
+
+  .signal-file-command {
+    display: grid;
+    grid-template-columns: 6rem var(--control-half) minmax(0, 1fr);
+  }
+
+  .signal-file-command .analysis-actions {
+    grid-column: 3;
+  }
+}
+
 @media (max-width: 47rem) {
   .cockpit-rail {
     grid-template-columns: minmax(0, 1fr) auto;

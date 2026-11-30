@@ -105,6 +105,62 @@ test("Dead Air keeps its navigation and panels aligned across viewport sizes", a
   }
 });
 
+test("desktop cockpit columns stay aligned when annual progress expands", async ({
+  page,
+}) => {
+  await page.setViewportSize({ width: 1440, height: 900 });
+  await openCockpit(page);
+  const columns = await page.locator(".cockpit-column").evaluateAll((panels) =>
+    panels.map((panel) => {
+      const cards = Array.from(panel.children, (card) =>
+        card.getBoundingClientRect(),
+      );
+      return {
+        top: cards[0].top,
+        gaps: cards
+          .slice(1)
+          .map((card, index) => card.top - cards[index].bottom),
+        rowGap: parseFloat(getComputedStyle(panel).rowGap),
+      };
+    }),
+  );
+  expect(columns).toHaveLength(2);
+  expect(columns[0].top).toBe(columns[1].top);
+  for (const { gaps, rowGap } of columns) {
+    for (const gap of gaps) expect(gap).toBeCloseTo(rowGap);
+  }
+
+  const sourceActions = await page
+    .locator(".signal-file-command .analysis-actions")
+    .evaluateAll((groups) =>
+      groups.map((group) => group.getBoundingClientRect().left),
+    );
+  expect(new Set(sourceActions).size).toBe(1);
+  const instrumentActions = await page
+    .locator(".lookup-grid .btns")
+    .evaluateAll((groups) =>
+      groups.map((group) => group.getBoundingClientRect().top),
+    );
+  expect(new Set(instrumentActions).size).toBe(1);
+  const albumLabels = await page
+    .locator("#albumEvaluationCard .panel-strip > label")
+    .evaluateAll((labels) =>
+      labels.map((label) => label.getBoundingClientRect().toJSON()),
+    );
+  expect(albumLabels[0].right).toBeLessThan(albumLabels[1].left);
+  expect(albumLabels[0].top).toBe(albumLabels[1].top);
+
+  const recovery = page.locator(".recovery-module");
+  const albums = page.locator(".albums-module");
+  const recoveryBefore = await recovery.boundingBox();
+  const albumsBefore = await albums.boundingBox();
+  const annual = page.getByRole("region", { name: "New Year's Routines" });
+  await annual.getByRole("button", { name: "Run", exact: true }).click();
+  await expect(annual.getByText("Choose a Spotify album")).toBeVisible();
+  expect((await recovery.boundingBox()).y).toBeGreaterThan(recoveryBefore.y);
+  expect((await albums.boundingBox()).y).toBe(albumsBefore.y);
+});
+
 test.describe("touch controls", () => {
   test.use({ hasTouch: true, viewport: { width: 390, height: 844 } });
 
