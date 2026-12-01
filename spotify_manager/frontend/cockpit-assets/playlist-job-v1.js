@@ -76,7 +76,18 @@ function playlistSummary(job) {
   </div>`;
 }
 
-export function renderProgressState(job, resumed, modes = []) {
+export function playlistJobState(job, resumed = false, modes = []) {
+  let state = [job.dry_run && "Dry run", ...modes, job.detail || job.status]
+    .filter(Boolean)
+    .join(" · ");
+  if (resumed) state += " · resumed";
+  const retry = new Date(job.retry_at ?? "");
+  if (!Number.isNaN(retry.getTime()))
+    state += " · retry at " + retry.toLocaleString();
+  return state;
+}
+
+export function renderProgressState(job, resumed, modes) {
   const processed = typeof job.processed === "number" ? job.processed : 0;
   const total =
     typeof job.total === "number" ? Math.max(job.total, processed) : null;
@@ -85,13 +96,7 @@ export function renderProgressState(job, resumed, modes = []) {
     total === null
       ? '<span class="indeterminate"></span>'
       : `<span style="width:${total === 0 ? 100 : Math.min(100, Math.round((processed * 100) / total))}%"></span>`;
-  let state = [job.dry_run && "Dry run", ...modes, job.detail || job.status]
-    .filter(Boolean)
-    .join(" · ");
-  if (resumed) state += " · resumed";
-  const retry = new Date(job.retry_at ?? "");
-  if (!Number.isNaN(retry.getTime()))
-    state += " · retry at " + retry.toLocaleString();
+  const state = playlistJobState(job, resumed, modes);
   return `<div class="analysis-state">${esc(state)} · ${count}</div><div class="meter">${meter}</div>`;
 }
 
