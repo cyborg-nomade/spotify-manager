@@ -12,6 +12,10 @@ from spotify_manager.domain.annual_history import YearEntry
 from spotify_manager.interfaces.http.models.analysis import AnalysisJobLog
 from spotify_manager.interfaces.http.models.analysis import AnalysisJobResult
 from spotify_manager.interfaces.http.models.analysis import AnalysisResourceProgress
+from spotify_manager.interfaces.http.models.discovery import NewKidsChoiceRequest
+from spotify_manager.interfaces.http.models.discovery import NewKidsPendingChoice
+from spotify_manager.interfaces.http.models.discovery import NewKidsReleaseOption
+from spotify_manager.interfaces.http.models.discovery import NewKidsTrackResult
 from spotify_manager.interfaces.http.models.jobs import BlastJobResult
 from spotify_manager.interfaces.http.models.recommendations import (
     FoundArtSelectionResult,
@@ -37,6 +41,8 @@ BLAST_ARTISTS = "blast-from-the-past-artists"
 DAILY = "daily-mind-radio"
 ANNUAL = "new-year"
 FOUND_ART = "found-art"
+NEW_KIDS = "flush-new-kids"
+QUEUE_2 = "flush-queue-2"
 REQUEUE = "flush-requeue-for-a-dream"
 HISTORY = "update-scrobble-history"
 EMPTY_LISTS = frozenset(
@@ -45,10 +51,8 @@ EMPTY_LISTS = frozenset(
         "fill-palace-of-memory",
         "fill-queue-from-lastfm",
         "fill-sauvignon-from-lastfm",
-        "flush-new-kids",
         "flush-new-wine",
         "flush-queue",
-        "flush-queue-2",
         "flush-queue-3",
         "flush-slow-listening",
         "plan-discographies",
@@ -225,6 +229,146 @@ async def start_found_art(count: int, dry_run: bool) -> BlastJobResult:
             candidate_count=count,
             track_match_pending_choice=_blast_match(),
         ),
+    )
+
+
+def _sample_album(spotify_id: str, name: str, kind: str) -> NewKidsReleaseOption:
+    return NewKidsReleaseOption(
+        spotify_id=spotify_id,
+        name=name,
+        release_type=kind,
+        release_date="2024-10-25",
+        total_tracks=8,
+        popularity=42,
+    )
+
+
+def _start_album_sample(route: str, dry_run: bool) -> BlastJobResult:
+    migration = route == NEW_KIDS
+    pending = NewKidsPendingChoice(
+        artist="Vesper Static",
+        kind="release_plan" if migration else "release",
+        request_id="sample-migration-plan" if migration else None,
+        migration=migration,
+        queue_album="Soft Relay",
+        current_track="Clear Frequencies",
+        releases=[
+            _sample_album("sample-current", "Soft Relay", "Album"),
+            _sample_album("sample-next", "Oblique Signals", "EP"),
+            _sample_album("sample-single", "Radiant Static", "Single"),
+        ],
+    )
+    return _store_playlist(
+        route,
+        BlastJobResult(
+            job_id=f"sample-{route}",
+            command=route.replace("-", "_"),
+            status="waiting",
+            detail="Review the sample releases",
+            dry_run=dry_run,
+            new_kids_pending_choice=pending,
+        ),
+    )
+
+
+@router.post(f"/{NEW_KIDS}", status_code=202)
+async def start_new_kids(dry_run: bool) -> BlastJobResult:
+    """Start a synthetic New Kids migration.
+
+    Args:
+        dry_run: Whether the cockpit requested a preview.
+
+    Returns:
+        A job waiting for a release plan.
+
+    Raises:
+        HTTPException: The sample New Kids job is already active.
+    """
+    return _start_album_sample(NEW_KIDS, dry_run)
+
+
+@router.post(f"/{QUEUE_2}", status_code=202)
+async def start_queue_2(dry_run: bool) -> BlastJobResult:
+    """Start a synthetic Queue 2 flush.
+
+    Args:
+        dry_run: Whether the cockpit requested a preview.
+
+    Returns:
+        A job waiting for a release choice.
+
+    Raises:
+        HTTPException: Flush Mode blocks the run or a job is already active.
+    """
+    if (await flush_status()).active:
+        raise HTTPException(409, "Flush Mode blocks new Queue 2 runs.")
+    return _start_album_sample(QUEUE_2, dry_run)
+
+
+@router.post(f"/{NEW_KIDS}-jobs/{{job_id}}/choice")
+async def choose_new_kids_plan(
+    job_id: str, update: NewKidsChoiceRequest
+) -> BlastJobResult:
+    """Complete a synthetic New Kids run with the selected plan.
+
+    Args:
+        job_id: Identifier received at launch.
+        update: The release selection and request identity.
+
+    Returns:
+        The completed job.
+
+    Raises:
+        HTTPException: The job or release plan is no longer available.
+    """
+    return await _choose_discovery_release(NEW_KIDS, job_id, update)
+
+
+@router.post(f"/{QUEUE_2}-jobs/{{job_id}}/choice")
+async def choose_queue_2_release(
+    job_id: str, update: NewKidsChoiceRequest
+) -> BlastJobResult:
+    """Complete a synthetic Queue 2 run with the selected release.
+
+    Args:
+        job_id: Identifier received at launch.
+        update: The release choice.
+
+    Returns:
+        The completed job.
+
+    Raises:
+        HTTPException: The job or choice is no longer available.
+    """
+    return await _choose_discovery_release(QUEUE_2, job_id, update)
+
+
+async def _choose_discovery_release(
+    route: str, job_id: str, update: NewKidsChoiceRequest
+) -> BlastJobResult:
+    job = await playlist_job(route, job_id)
+    pending = job.new_kids_pending_choice
+    if not pending or pending.request_id != update.request_id:
+        raise HTTPException(409, "Sample release choice is no longer current.")
+    job.new_kids_pending_choice = None
+    job.status = "completed"
+    job.detail = "Sample release review finished"
+    job.advanced = 1
+    job.new_kids_results = [_sample_album_decision()]
+    return job
+
+
+def _sample_album_decision() -> NewKidsTrackResult:
+    return NewKidsTrackResult(
+        artist="Vesper Static",
+        source_track="Clear Frequencies",
+        source_release="Soft Relay",
+        target_release="Oblique Signals",
+        current_liked=True,
+        consecutive_unliked=0,
+        action="advanced",
+        composer_playlist="Sample composer works",
+        composer_position=6,
     )
 
 
@@ -455,7 +599,17 @@ async def active_playlist_jobs(route: str) -> list[BlastJobResult]:
     """
     if route in EMPTY_LISTS:
         return []
-    if route not in {BLAST, BLAST_ARTISTS, DAILY, ANNUAL, FOUND_ART, REQUEUE, HISTORY}:
+    if route not in {
+        BLAST,
+        BLAST_ARTISTS,
+        DAILY,
+        ANNUAL,
+        FOUND_ART,
+        NEW_KIDS,
+        QUEUE_2,
+        REQUEUE,
+        HISTORY,
+    }:
         raise HTTPException(404, "Unknown sample job family.")
     return [job for job in _jobs.playlists.get(route, []) if job.status in ACTIVE]
 
@@ -635,4 +789,5 @@ async def cancel_playlist(route: str, job_id: str) -> BlastJobResult:
     job.detail = "Sample playlist job cancelled"
     job.requeue_pending_choice = None
     job.track_match_pending_choice = None
+    job.new_kids_pending_choice = None
     return job
