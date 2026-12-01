@@ -998,6 +998,23 @@ details.commands[open] summary::after {
     gap: var(--space);
     min-width: 0;
   }
+  .cockpit-column--right {
+    display: flex;
+    flex-direction: column;
+    align-self: stretch;
+  }
+  .cockpit-column--right > section {
+    display: flex;
+    flex: 1 0 auto;
+    flex-direction: column;
+  }
+  .cockpit-column--right > .independent-module {
+    justify-content: center;
+  }
+  .cockpit-column--right .macro-grid {
+    flex: 1;
+    align-content: space-between;
+  }
   .lookup-module {
     grid-column: 1 / -1;
   }

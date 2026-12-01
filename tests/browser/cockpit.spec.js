@@ -117,6 +117,7 @@ test("desktop cockpit columns stay aligned when annual progress expands", async 
       );
       return {
         top: cards[0].top,
+        bottom: cards.at(-1).bottom,
         gaps: cards
           .slice(1)
           .map((card, index) => card.top - cards[index].bottom),
@@ -126,6 +127,7 @@ test("desktop cockpit columns stay aligned when annual progress expands", async 
   );
   expect(columns).toHaveLength(2);
   expect(columns[0].top).toBe(columns[1].top);
+  expect(columns[0].bottom).toBeCloseTo(columns[1].bottom, 0);
   for (const { gaps, rowGap } of columns) {
     for (const gap of gaps) expect(gap).toBeCloseTo(rowGap);
   }
@@ -151,14 +153,30 @@ test("desktop cockpit columns stay aligned when annual progress expands", async 
   expect(albumLabels[0].top).toBe(albumLabels[1].top);
 
   const recovery = page.locator(".recovery-module");
-  const albums = page.locator(".albums-module");
+  const rightPanels = page.locator(".cockpit-column--right > section");
   const recoveryBefore = await recovery.boundingBox();
-  const albumsBefore = await albums.boundingBox();
+  const heightsBefore = await rightPanels.evaluateAll((panels) =>
+    panels.map((panel) => panel.getBoundingClientRect().height),
+  );
   const annual = page.getByRole("region", { name: "New Year's Routines" });
   await annual.getByRole("button", { name: "Run", exact: true }).click();
   await expect(annual.getByText("Choose a Spotify album")).toBeVisible();
   expect((await recovery.boundingBox()).y).toBeGreaterThan(recoveryBefore.y);
-  expect((await albums.boundingBox()).y).toBe(albumsBefore.y);
+  const heightGains = await rightPanels.evaluateAll(
+    (panels, before) =>
+      panels.map(
+        (panel, index) => panel.getBoundingClientRect().height - before[index],
+      ),
+    heightsBefore,
+  );
+  expect(heightGains[0]).toBeGreaterThan(0);
+  for (const gain of heightGains) expect(gain).toBeCloseTo(heightGains[0], 0);
+  const discovery = await page.locator(".discovery-module").boundingBox();
+  const discographies = await page.locator("#discographyCard").boundingBox();
+  expect(discographies.y + discographies.height).toBeCloseTo(
+    discovery.y + discovery.height,
+    0,
+  );
 });
 
 test.describe("touch controls", () => {
