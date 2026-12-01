@@ -38,6 +38,12 @@ from spotify_manager.interfaces.http.models.track_matching import TrackMatchOpti
 from spotify_manager.interfaces.http.models.track_matching import (
     TrackMatchPendingChoice,
 )
+from spotify_manager.interfaces.http.models.wine import NewWineCellarTrackResult
+from spotify_manager.interfaces.http.models.wine import NewWineChoiceRequest
+from spotify_manager.interfaces.http.models.wine import NewWinePendingChoice
+from spotify_manager.interfaces.http.models.wine import NewWineRefillResult
+from spotify_manager.interfaces.http.models.wine import NewWineReleaseOption
+from spotify_manager.interfaces.http.models.wine import NewWineTrackResult
 from tests.browser.cockpit import flush_status
 
 
@@ -50,6 +56,7 @@ DAILY = "daily-mind-radio"
 ANNUAL = "new-year"
 FOUND_ART = "found-art"
 NEW_KIDS = "flush-new-kids"
+NEW_WINE = "flush-new-wine"
 QUEUE_2 = "flush-queue-2"
 QUEUE_3 = "flush-queue-3"
 REQUEUE = "flush-requeue-for-a-dream"
@@ -60,7 +67,6 @@ EMPTY_LISTS = frozenset(
         "fill-palace-of-memory",
         "fill-queue-from-lastfm",
         "fill-sauvignon-from-lastfm",
-        "flush-new-wine",
         "flush-queue",
         "flush-slow-listening",
         "plan-discographies",
@@ -501,6 +507,172 @@ def _complete_queue_3(job: BlastJobResult) -> None:
     ]
 
 
+@router.post(f"/{NEW_WINE}", status_code=202)
+async def start_new_wine(
+    dry_run: bool, no_discovery: bool, choose_album_endpoints: bool
+) -> BlastJobResult:
+    """Start a synthetic New Wine review.
+
+    Args:
+        dry_run: Whether the cockpit requested a preview.
+        no_discovery: Whether to begin with the recovery-only sample.
+        choose_album_endpoints: Whether to offer the endpoint decision first.
+
+    Returns:
+        A job with a sample album endpoint or release choice.
+
+    Raises:
+        HTTPException: A sample New Wine job is already active.
+    """
+    status = await flush_status()
+    return _store_playlist(
+        NEW_WINE,
+        BlastJobResult(
+            job_id="sample-new-wine",
+            command="flush_new_wine",
+            status="waiting",
+            detail="Review the sample album",
+            dry_run=dry_run,
+            no_discovery=no_discovery or status.active,
+            choose_album_endpoints=choose_album_endpoints,
+            pending_choice=_sample_wine_first_choice(choose_album_endpoints),
+        ),
+    )
+
+
+def _sample_wine_first_choice(choose_album_endpoints: bool) -> NewWinePendingChoice:
+    if not choose_album_endpoints:
+        return _sample_wine_release()
+    return NewWinePendingChoice(
+        kind="album_endpoint",
+        artist="Vesper Static",
+        source_track="Clear Frequencies",
+        release="Soft Relay",
+        track_position=3,
+        total_tracks=8,
+    )
+
+
+def _sample_wine_release() -> NewWinePendingChoice:
+    return NewWinePendingChoice(
+        artist="Vesper Static",
+        source_track="Clear Frequencies",
+        terminal_release=True,
+        releases=[
+            NewWineReleaseOption(
+                spotify_id="sample-next",
+                name="Oblique Signals",
+                release_type="EP",
+                release_date="2024-10-25",
+                total_tracks=5,
+                primary_artist_name="Vesper Static",
+            )
+        ],
+    )
+
+
+def _sample_cellar_choice(second: bool = False) -> NewWinePendingChoice:
+    return NewWinePendingChoice(
+        kind="cellar_transfer",
+        artist="Vesper Static",
+        source_track="After the Signal" if second else "Clear Frequencies",
+        release="Oblique Signals" if second else "Soft Relay",
+        release_id="sample-next" if second else "sample-current",
+        request_id="sample-cellar-2" if second else "sample-cellar-1",
+        liked_tracks=3,
+        saved_albums=2,
+    )
+
+
+@router.post(f"/{NEW_WINE}-jobs/{{job_id}}/choice")
+async def choose_wine_release(
+    job_id: str, update: NewWineChoiceRequest
+) -> BlastJobResult:
+    """Apply a sample choice to the currently displayed New Wine prompt.
+
+    Args:
+        job_id: Identifier received at launch.
+        update: The decision and request identity observed by the cockpit.
+
+    Returns:
+        The next prompt or the terminal state.
+
+    Raises:
+        HTTPException: The job or requested choice is unavailable.
+    """
+    job = await playlist_job(NEW_WINE, job_id)
+    pending = job.pending_choice
+    if not pending or pending.request_id != update.request_id:
+        raise HTTPException(409, "Wine Cellar proposal changed")
+    if update.choice == "quit":
+        job.pending_choice = None
+        job.status = "paused"
+        job.detail = "Sample New Wine paused"
+    elif pending.kind == "album_endpoint" and update.choice in {
+        "cutoff",
+        "continue",
+        "skip",
+    }:
+        job.pending_choice = _sample_wine_release()
+    elif pending.kind == "release" and update.choice in {
+        "sample-next",
+        "finish",
+        "drop",
+        "skip",
+    }:
+        job.pending_choice = _sample_cellar_choice()
+    elif update.choice == "skip" and pending.request_id == "sample-cellar-1":
+        job.pending_choice = _sample_cellar_choice(second=True)
+    elif pending.kind == "cellar_transfer" and update.choice in {"accept", "skip"}:
+        _complete_wine_sample(job)
+    else:
+        raise HTTPException(400, "Sample New Wine choice is unavailable.")
+    return job
+
+
+def _complete_wine_sample(job: BlastJobResult) -> None:
+    job.status = "completed"
+    job.detail = "Sample New Wine review finished"
+    job.pending_choice = None
+    job.advanced = 1
+    job.new_wine_results = [_sample_wine_result()]
+    job.new_wine_refill = _sample_wine_refill(job.no_discovery)
+    job.no_discovery = False
+
+
+def _sample_wine_result() -> NewWineTrackResult:
+    return NewWineTrackResult(
+        artist="Vesper Static",
+        source_track="Clear Frequencies",
+        release="Soft Relay",
+        release_type="Album",
+        current_liked=True,
+        consecutive_unliked=0,
+        action="advanced",
+        advance_reason="next_liked_track",
+        continuation_release="Oblique Signals",
+        continuation_track="After the Signal",
+    )
+
+
+def _sample_wine_refill(fallback: bool) -> NewWineRefillResult:
+    return NewWineRefillResult(
+        target_size=10,
+        before=7,
+        after=10,
+        added=3,
+        removed_from_cellar=1,
+        ineligible=2,
+        no_discovery=False,
+        discovery_fallback=fallback,
+        results=[
+            NewWineCellarTrackResult(
+                artist="Vesper Static", source_track="After the Signal", action="added"
+            )
+        ],
+    )
+
+
 @router.post(f"/{BLAST}")
 async def start_blast(
     dry_run: bool, count: int | None = None, max_playlist_length: int | None = None
@@ -735,6 +907,7 @@ async def active_playlist_jobs(route: str) -> list[BlastJobResult]:
         ANNUAL,
         FOUND_ART,
         NEW_KIDS,
+        NEW_WINE,
         QUEUE_2,
         QUEUE_3,
         REQUEUE,
@@ -921,4 +1094,5 @@ async def cancel_playlist(route: str, job_id: str) -> BlastJobResult:
     job.track_match_pending_choice = None
     job.new_kids_pending_choice = None
     job.queue_3_pending_choice = None
+    job.pending_choice = None
     return job
