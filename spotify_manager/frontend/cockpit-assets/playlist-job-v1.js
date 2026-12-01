@@ -233,18 +233,14 @@ export class PlaylistJob {
     );
   }
 
-  submitChoice(button, json) {
+  submitChoice(button, json, errorMessage = "Could not submit release choice") {
     if (
       this.#job?.status !== "waiting" ||
       !this.output.contains(button) ||
       button.disabled
     )
       return;
-    return this.#submit(
-      "choice",
-      { method: "POST", json },
-      "Could not submit release choice",
-    );
+    return this.#submit("choice", { method: "POST", json }, errorMessage);
   }
 
   cancelMatch(button) {

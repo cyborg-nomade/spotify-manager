@@ -17,6 +17,7 @@ COCKPIT_ASSETS = frozenset(
         "discovery-v1.js",
         "queue-3-v1.js",
         "new-wine-v1.js",
+        "slow-listening-v1.js",
         "session-v1.js",
         "signal-board-v1.js",
         "space-grotesk-latin-v1.woff2",

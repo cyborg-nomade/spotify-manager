@@ -30,6 +30,18 @@ from spotify_manager.interfaces.http.models.recommendations import (
 )
 from spotify_manager.interfaces.http.models.requeue import RequeueChoiceRequest
 from spotify_manager.interfaces.http.models.requeue import RequeuePendingChoice
+from spotify_manager.interfaces.http.models.slow_listening import (
+    SlowListeningChoiceRequest,
+)
+from spotify_manager.interfaces.http.models.slow_listening import (
+    SlowListeningPendingChoice,
+)
+from spotify_manager.interfaces.http.models.slow_listening import (
+    SlowListeningReleaseOption,
+)
+from spotify_manager.interfaces.http.models.slow_listening import (
+    SlowListeningTrackResult,
+)
 from spotify_manager.interfaces.http.models.track_matching import AlbumMatchOption
 from spotify_manager.interfaces.http.models.track_matching import (
     TrackMatchChoiceRequest,
@@ -59,6 +71,7 @@ NEW_KIDS = "flush-new-kids"
 NEW_WINE = "flush-new-wine"
 QUEUE_2 = "flush-queue-2"
 QUEUE_3 = "flush-queue-3"
+SLOW_LISTENING = "flush-slow-listening"
 REQUEUE = "flush-requeue-for-a-dream"
 HISTORY = "update-scrobble-history"
 EMPTY_LISTS = frozenset(
@@ -68,7 +81,6 @@ EMPTY_LISTS = frozenset(
         "fill-queue-from-lastfm",
         "fill-sauvignon-from-lastfm",
         "flush-queue",
-        "flush-slow-listening",
         "plan-discographies",
         "something-old",
     }
@@ -673,6 +685,162 @@ def _sample_wine_refill(fallback: bool) -> NewWineRefillResult:
     )
 
 
+def _sample_slow_release(spotify_id: str, name: str) -> SlowListeningReleaseOption:
+    return SlowListeningReleaseOption(
+        spotify_id=spotify_id,
+        name=name,
+        release_type="Album",
+        release_date="2024-10-25",
+        total_tracks=8,
+        saved=True,
+        plain=True,
+    )
+
+
+@router.post(f"/{SLOW_LISTENING}", status_code=202)
+async def start_slow_listening(dry_run: bool) -> BlastJobResult:
+    """Start a synthetic Slow Listening review with tied release dates.
+
+    Args:
+        dry_run: Whether the cockpit requested a preview.
+
+    Returns:
+        A job with a sample release order.
+
+    Raises:
+        HTTPException: A sample Slow Listening job is already active.
+    """
+    return _store_playlist(
+        SLOW_LISTENING,
+        BlastJobResult(
+            job_id="sample-slow-listening",
+            command="flush_slow_listening",
+            status="waiting",
+            detail="Review the sample release order",
+            dry_run=dry_run,
+            slow_listening_pending_choice=SlowListeningPendingChoice(
+                kind="release_order",
+                artist="Vesper Static",
+                release_date="2024-10-25",
+                releases=[
+                    _sample_slow_release("sample-soft-relay", "Soft Relay"),
+                    _sample_slow_release("sample-oblique", "Oblique Signals"),
+                ],
+                request_id="sample-slow-order",
+            ),
+        ),
+    )
+
+
+def _propose_slow_album(
+    pending: SlowListeningPendingChoice, order: list[str]
+) -> SlowListeningPendingChoice:
+    offered = {release.spotify_id: release for release in pending.releases}
+    if len(order) != len(offered) or set(order) != set(offered):
+        raise HTTPException(400, "Sample order must include each release exactly once.")
+    release = offered[order[0]]
+    return SlowListeningPendingChoice(
+        kind="release",
+        artist=pending.artist,
+        target_track="After the Signal",
+        target_release=release.name,
+        releases=[release],
+        request_id="sample-slow-album",
+    )
+
+
+def _sample_slow_track(artist: str) -> SlowListeningPendingChoice:
+    return SlowListeningPendingChoice(
+        kind="track",
+        artist=artist,
+        source_track="Clear Frequencies",
+        target_track="Radiant Static",
+        target_release="Soft Relay",
+        request_id="sample-slow-track",
+    )
+
+
+def _finish_slow_sample(job: BlastJobResult) -> None:
+    job.status = "completed"
+    job.detail = "Sample Slow Listening review finished"
+    job.slow_listening_pending_choice = None
+    job.advanced = 1
+    job.completed_artists = 1
+    job.slow_listening_results.append(_sample_slow_result())
+
+
+def _sample_slow_result(skipped_album: str | None = None) -> SlowListeningTrackResult:
+    if skipped_album is not None:
+        return SlowListeningTrackResult(
+            artist="Vesper Static",
+            source_track="Clear Frequencies",
+            source_release="Soft Relay",
+            action="skipped",
+            skipped_albums=[skipped_album],
+        )
+    return SlowListeningTrackResult(
+        artist="Vesper Static",
+        source_track="Clear Frequencies",
+        source_release="Soft Relay",
+        target_track="Radiant Static",
+        target_release="Soft Relay",
+        action="advanced",
+    )
+
+
+def _update_slow_sample(
+    job: BlastJobResult,
+    pending: SlowListeningPendingChoice,
+    update: SlowListeningChoiceRequest,
+) -> None:
+    if pending.kind == "release_order" and update.choice == "order":
+        job.detail = "Review the next sample album"
+        job.slow_listening_pending_choice = _propose_slow_album(pending, update.order)
+    elif pending.kind == "release" and update.choice in {"skip", "skip_album"}:
+        if update.choice == "skip_album" and pending.target_release:
+            result = _sample_slow_result(pending.target_release)
+            job.slow_listening_results.append(result)
+        job.detail = "Review the next sample track"
+        job.slow_listening_pending_choice = _sample_slow_track(pending.artist)
+    elif pending.kind in {"release", "track"} and update.choice == "advance":
+        job.detail = "Sample artist review is complete"
+        job.slow_listening_pending_choice = SlowListeningPendingChoice(
+            kind="completion", artist=pending.artist, request_id="sample-slow-complete"
+        )
+    elif pending.kind == "completion" and update.choice == "continue":
+        _finish_slow_sample(job)
+    elif pending.kind in {"release", "track"} and update.choice == "quit":
+        job.status = "paused"
+        job.detail = "Sample Slow Listening paused"
+        job.slow_listening_pending_choice = None
+    else:
+        raise HTTPException(400, "Sample Slow Listening choice is not available.")
+
+
+@router.post(f"/{SLOW_LISTENING}-jobs/{{job_id}}/choice")
+async def choose_slow_listening(
+    job_id: str, update: SlowListeningChoiceRequest
+) -> BlastJobResult:
+    """Apply a sample choice to the current Slow Listening decision.
+
+    Args:
+        job_id: Identifier received at launch.
+        update: The decision, its request ID, and any submitted release order.
+
+    Returns:
+        The next prompt or the terminal state.
+
+    Raises:
+        HTTPException: The sample job or requested choice is unavailable.
+    """
+    job = await playlist_job(SLOW_LISTENING, job_id)
+    pending = job.slow_listening_pending_choice
+    if not pending or pending.request_id != update.request_id:
+        raise HTTPException(409, "Slow Listening choice is no longer current")
+    _update_slow_sample(job, pending, update)
+    return job
+
+
 @router.post(f"/{BLAST}")
 async def start_blast(
     dry_run: bool, count: int | None = None, max_playlist_length: int | None = None
@@ -910,6 +1078,7 @@ async def active_playlist_jobs(route: str) -> list[BlastJobResult]:
         NEW_WINE,
         QUEUE_2,
         QUEUE_3,
+        SLOW_LISTENING,
         REQUEUE,
         HISTORY,
     }:
@@ -1095,4 +1264,5 @@ async def cancel_playlist(route: str, job_id: str) -> BlastJobResult:
     job.new_kids_pending_choice = None
     job.queue_3_pending_choice = None
     job.pending_choice = None
+    job.slow_listening_pending_choice = None
     return job

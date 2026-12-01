@@ -595,9 +595,8 @@ def test_main_page_places_playlist_routines_in_expected_order(
     assert "newWineJob.restore();" in response.text
     assert 'id="slowListeningDryRun" checked' in response.text
     assert 'data-action="startSlowListening"' in response.text
-    assert 'data-action="slowListeningChoice"' in response.text
-    assert '"/commands/flush-slow-listening-jobs/"' in response.text
-    assert "restoreActiveSlowListeningJobs();" in response.text
+    assert 'from "/cockpit/assets/slow-listening-v1.js"' in response.text
+    assert "slowListeningJob.restore();" in response.text
     assert 'id="somethingOldDryRun" checked' in response.text
     assert 'data-action="startSomethingOld"' in response.text
     assert 'data-action="somethingOldChoice"' in response.text
