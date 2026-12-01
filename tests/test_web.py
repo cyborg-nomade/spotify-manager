@@ -106,22 +106,19 @@ def test_listening_shell_and_assets_have_explicit_cache_policies(
 
 
 def test_new_wine_web_labels_jump_to_later_liked_track(client: TestClient) -> None:
-    response = client.get("/")
+    response = client.get("/cockpit/assets/new-wine-v1.js")
 
     assert response.status_code == 200
     assert 'item.advance_reason === "next_liked_track"' in response.text
     assert 'action += " · next liked"' in response.text
-    assert "job.pending_choice.terminal_release" in response.text
-    finish_button = (
-        'class="danger" data-action="newWineChoice" data-choice="finish">Finish'
-    )
-    assert finish_button in response.text
+    assert "choice.terminal_release" in response.text
+    assert '["finish", "Finish", "danger"]' in response.text
     assert "item.continuation_release" in response.text
     assert "item.continuation_track" in response.text
-    assert 'id="newWineNoDiscovery"' in response.text
-    assert 'q.set("no_discovery", noDiscovery ? "true" : "false")' in response.text
+    assert "no_discovery: noDiscovery.checked" in response.text
     assert "job.new_wine_refill" in response.text
-    assert 'cellar.before + " → " + cellar.after' in response.text
+    assert "esc(cellar.before)" in response.text
+    assert "esc(cellar.after)" in response.text
     assert "cellar.removed_from_cellar" in response.text
     assert "Boolean(job.no_discovery)" in response.text
 
@@ -594,9 +591,8 @@ def test_main_page_places_playlist_routines_in_expected_order(
     assert 'id="refreshCache"' not in response.text
     assert 'q.set("refresh_cache"' not in response.text
     assert 'data-action="startNewWine"' in response.text
-    assert 'data-action="newWineChoice"' in response.text
-    assert '"/commands/flush-new-wine-jobs/"' in response.text
-    assert "restoreActiveNewWineJobs();" in response.text
+    assert 'from "/cockpit/assets/new-wine-v1.js"' in response.text
+    assert "newWineJob.restore();" in response.text
     assert 'id="slowListeningDryRun" checked' in response.text
     assert 'data-action="startSlowListening"' in response.text
     assert 'data-action="slowListeningChoice"' in response.text

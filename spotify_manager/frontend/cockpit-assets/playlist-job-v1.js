@@ -76,7 +76,7 @@ function playlistSummary(job) {
   </div>`;
 }
 
-export function renderProgressState(job, resumed) {
+export function renderProgressState(job, resumed, modes = []) {
   const processed = typeof job.processed === "number" ? job.processed : 0;
   const total =
     typeof job.total === "number" ? Math.max(job.total, processed) : null;
@@ -85,7 +85,9 @@ export function renderProgressState(job, resumed) {
     total === null
       ? '<span class="indeterminate"></span>'
       : `<span style="width:${total === 0 ? 100 : Math.min(100, Math.round((processed * 100) / total))}%"></span>`;
-  let state = (job.dry_run ? "Dry run · " : "") + (job.detail || job.status);
+  let state = [job.dry_run && "Dry run", ...modes, job.detail || job.status]
+    .filter(Boolean)
+    .join(" · ");
   if (resumed) state += " · resumed";
   const retry = new Date(job.retry_at ?? "");
   if (!Number.isNaN(retry.getTime()))

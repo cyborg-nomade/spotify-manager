@@ -287,8 +287,8 @@
       <div class="analysis-progress" id="newKidsProgress"></div>
     </section>
 
-    <section class="card" id="newWineCard">
-      <h2>New wine from old bottles</h2>
+    <section class="card" id="newWineCard" aria-labelledby="newWineTitle">
+      <h2 id="newWineTitle">New wine from old bottles</h2>
       <label class="inline">
         <input type="checkbox" id="newWineDryRun" checked />
         Dry run
@@ -303,7 +303,7 @@
       </label>
       <div class="analysis-actions" style="margin-top:12px">
         <button class="primary" data-action="startNewWine">Run</button>
-        <button class="danger cancel" data-action="cancelNewWine" hidden title="Stop flush">×</button>
+        <button class="danger cancel" data-action="cancelNewWine" hidden title="Stop New Wine" aria-label="Stop New Wine">×</button>
       </div>
       <div class="analysis-progress" id="newWineProgress"></div>
     </section>
@@ -560,6 +560,7 @@ import { annualJob, startAnnualRoutines } from "/cockpit/assets/annual-v1.js";
 import { discoveryActions, foundArtJob } from "/cockpit/assets/discovery-v1.js";
 import { albumDiscoveryActions, newKidsJob, queue2Job } from "/cockpit/assets/album-discovery-v1.js";
 import { queue3Actions, queue3Job } from "/cockpit/assets/queue-3-v1.js";
+import { newWineActions, newWineJob, resetNewWine, setWineFlushMode } from "/cockpit/assets/new-wine-v1.js";
 
 (function () {
   "use strict";
@@ -568,7 +569,6 @@ import { queue3Actions, queue3Job } from "/cockpit/assets/queue-3-v1.js";
   var analysisJobs = {};
   var sauvignonJob = null;
   var queueJob = null;
-  var newWineJob = null;
   var slowListeningJob = null;
   var somethingOldJob = null;
   var releaseCheckJob = null;
@@ -1544,216 +1544,6 @@ import { queue3Actions, queue3Job } from "/cockpit/assets/queue-3-v1.js";
       showToast("Reconnected to Queue routine", "ok");
     } catch (e) {
       if (e.status !== 401) showToast("Could not restore Queue progress", "err");
-    }
-  }
-
-  function renderNewWineJob(job) {
-    newWineJob = job;
-    var out = document.getElementById("newWineProgress");
-    var start = document.querySelector('[data-action="startNewWine"]');
-    var cancel = document.querySelector('[data-action="cancelNewWine"]');
-    document.getElementById("newWineDryRun").checked = Boolean(job.dry_run);
-    document.getElementById("newWineNoDiscovery").checked = Boolean(job.no_discovery);
-    document.getElementById("newWineChooseEndpoints").checked = Boolean(job.choose_album_endpoints);
-    ["newWineDryRun", "newWineNoDiscovery", "newWineChooseEndpoints"].forEach(function (id) {
-      document.getElementById(id).disabled = isAnalysisActive(job.status);
-    });
-    applyFlushRestrictions();
-    var choiceIdentity = job.pending_choice && job.status === "waiting"
-      ? job.job_id + "|" + JSON.stringify(job.pending_choice) : "";
-    if (choiceIdentity && out.dataset.newWineChoice === choiceIdentity) return;
-    out.dataset.newWineChoice = choiceIdentity;
-    var processed = typeof job.processed === "number" ? job.processed : 0;
-    var total = typeof job.total === "number" ? Math.max(job.total, processed) : null;
-    var pct = total === null ? null : (total === 0 ? 100 : Math.min(100, Math.round(processed * 100 / total)));
-    var meter = pct === null
-      ? '<div class="meter"><span class="indeterminate"></span></div>'
-      : '<div class="meter"><span style="width:' + pct + '%"></span></div>';
-    var count = total === null ? esc(processed) : esc(processed + " / " + total);
-    var summary = "";
-    if (typeof job.advanced === "number") {
-      summary = '<div class="blast-summary">' +
-        '<div><strong>' + esc(job.advanced) + '</strong><span>Advanced</span></div>' +
-        '<div><strong>' + esc(job.dropped || 0) + '</strong><span>Dropped</span></div>' +
-        '<div><strong>' + esc(job.sent_to_sauvignon || 0) + '</strong><span>Sauvignon</span></div>' +
-        '</div>';
-    }
-    var refill = "";
-    if (job.new_wine_refill) {
-      var cellar = job.new_wine_refill;
-      var refillResults = (cellar.results || []).map(function (item) {
-        var counts = [];
-        if (typeof item.liked_tracks === "number") counts.push(item.liked_tracks + " liked tracks");
-        if (typeof item.saved_albums === "number") counts.push(item.saved_albums + " saved albums");
-        return '<div class="blast-selection new-wine-cellar-result">' +
-          '<div class="blast-selection-title">' + esc(item.artist) + ' · ' + esc(item.source_track) + '</div>' +
-          '<div class="blast-selection-meta"><span class="blast-action added">' +
-            esc(item.action) + '</span>' + (counts.length ? ' · ' + esc(counts.join(" · ")) : '') +
-          '</div></div>';
-      }).join("");
-      refill = '<div class="new-wine-refill">' +
-        '<div class="new-wine-choice-title">Wine Cellar refill · ' +
-          esc(cellar.no_discovery ? "no discovery" : "all artists") + '</div>' +
-        (cellar.discovery_fallback ? '<div class="playlist-dates">No Discovery turned off: recovery could not fill all 10 tracks.</div>' : "") +
-        '<div class="blast-summary">' +
-          '<div><strong>' + esc(cellar.before + " → " + cellar.after) + '</strong><span>New Wine</span></div>' +
-          '<div><strong>' + esc(cellar.added) + '</strong><span>Added</span></div>' +
-          '<div><strong>' + esc(cellar.ineligible) + '</strong><span>' +
-            (cellar.discovery_fallback ? 'Recovery exclusions' : 'Ineligible') + '</span></div>' +
-        '</div><div class="playlist-dates">' + esc(cellar.removed_from_cellar) +
-          ' removed from Wine Cellar</div>' + refillResults + '</div>';
-    }
-    var dropLabels = {
-      three_consecutive_unliked: "3 unliked",
-      manual_selection: "chosen",
-      only_current_year_single: "only current-year single",
-    };
-    var results = (job.new_wine_results || []).map(function (item) {
-      var actionClass = String(item.action || "").replace(/\s+/g, "-");
-      var action = item.action || "";
-      if (item.advance_reason === "next_liked_track") action += " · next liked";
-      if (item.drop_reason) action += " · " + (dropLabels[item.drop_reason] || item.drop_reason);
-      if (item.album_unsaved) action += " · unsaved";
-      if (item.canonical_cutoff_track) {
-        action += " · canonical end at " + item.canonical_cutoff_track;
-      }
-      var nextTrack = item.continuation_track
-        ? item.continuation_release + " · " + item.continuation_track
-        : item.target_track;
-      return '<div class="blast-selection new-wine-result ' + esc(actionClass) + '">' +
-        '<div class="blast-selection-title">' + esc(item.artist) + ' · ' + esc(item.source_track) + '</div>' +
-        '<div class="blast-selection-match">' + esc(item.release) + ' · ' + esc(item.release_type) +
-          (nextTrack ? ' → ' + esc(nextTrack) : '') + '</div>' +
-        '<div class="blast-selection-meta">' + (item.current_liked ? "liked" : "unliked") +
-          ' · streak ' + esc(item.consecutive_unliked) +
-          ' · <span class="blast-action">' + esc(action) + '</span></div></div>';
-    }).join("");
-    var pending = "";
-    if (job.pending_choice) {
-      if (job.pending_choice.kind === "cellar_transfer") {
-        pending = renderCellarTransfer(job.pending_choice);
-      } else if (job.pending_choice.kind === "album_endpoint") {
-        pending = '<div class="new-wine-choice">' +
-          '<div class="new-wine-choice-title">Last canonical track?</div>' +
-          '<div class="blast-selection-match">' + esc(job.pending_choice.artist) + ' · ' +
-            esc(job.pending_choice.release) + ' · ' + esc(job.pending_choice.source_track) + '</div>' +
-          '<div class="blast-selection-meta">Track ' + esc(job.pending_choice.track_position) +
-            ' / ' + esc(job.pending_choice.total_tracks) + '</div>' +
-          '<div class="new-wine-controls endpoint-controls">' +
-            '<button class="danger" data-action="newWineChoice" data-choice="cutoff">Yes, finish</button>' +
-            '<button class="ghost" data-action="newWineChoice" data-choice="continue">No, continue</button>' +
-            '<button class="ghost" data-action="newWineChoice" data-choice="skip">Skip</button>' +
-            '<button class="ghost" data-action="newWineChoice" data-choice="quit">Quit</button>' +
-          '</div></div>';
-      } else {
-        var releaseButtons = (job.pending_choice.releases || []).map(function (release) {
-          return '<button class="ghost" data-action="newWineChoice" data-choice="' +
-            esc(release.spotify_id) + '">' +
-            '<span class="new-wine-option-name">' + esc(release.name) + '</span>' +
-            '<span class="new-wine-option-meta">' + esc(release.release_type) + ' · ' +
-              esc(release.release_date) + ' · ' + esc(release.total_tracks) + ' tracks · ' +
-              esc(release.primary_artist_name) + '</span></button>';
-        }).join("");
-        pending = '<div class="new-wine-choice">' +
-          '<div class="new-wine-choice-title">' + esc(job.pending_choice.artist) + ' · ' +
-            esc(job.pending_choice.source_track) + '</div>' +
-          '<div class="new-wine-options">' + releaseButtons + '</div>' +
-          '<div class="new-wine-controls">' +
-            (job.pending_choice.terminal_release
-              ? '<button class="danger" data-action="newWineChoice" data-choice="finish">Finish</button>'
-              : '<button class="danger" data-action="newWineChoice" data-choice="drop">Drop</button>') +
-            '<button class="ghost" data-action="newWineChoice" data-choice="skip">Skip</button>' +
-            '<button class="ghost" data-action="newWineChoice" data-choice="quit">Quit</button>' +
-          '</div></div>';
-      }
-    }
-    var logRows = (job.logs || []).map(function (entry) {
-      var timestamp = new Date(entry.timestamp);
-      var time = isNaN(timestamp.getTime())
-        ? ""
-        : timestamp.toLocaleTimeString([], { hour: "2-digit", minute: "2-digit", second: "2-digit" });
-      return '<div class="analysis-log-line" data-sequence="' + esc(entry.sequence) + '">' +
-        '<span class="analysis-log-time">' + esc(time) + '</span>' +
-        '<span class="analysis-log-message">' + esc(entry.message) + '</span></div>';
-    }).join("");
-    if (!logRows) {
-      logRows = '<div class="analysis-log-line"><span class="analysis-log-time"></span>' +
-        '<span class="analysis-log-message">Waiting for activity…</span></div>';
-    }
-    var state = (job.dry_run ? "Dry run · " : "") +
-      (job.no_discovery ? "No discovery · " : "") +
-      (job.choose_album_endpoints ? "Album endpoints · " : "") +
-      (job.detail || job.status);
-    if (job.retry_at) {
-      var retryDate = new Date(job.retry_at);
-      if (!isNaN(retryDate.getTime())) state += " · retry at " + retryDate.toLocaleString();
-    }
-    out.innerHTML = '<div class="analysis-state">' + esc(state) + ' · ' + count + '</div>' +
-      meter + summary + results + refill + pending +
-      '<div class="analysis-log" role="log" aria-live="polite">' + logRows + '</div>';
-    out.classList.add("show");
-    var log = out.querySelector(".analysis-log");
-    if (log) log.scrollTop = log.scrollHeight;
-    var active = isAnalysisActive(job.status);
-    cancel.hidden = !active;
-    cancel.disabled = job.status === "cancelling";
-    if (active) {
-      if (!start.disabled) setBusy(start, true, "Running…");
-      if (job.status === "waiting") start.innerHTML = '<span class="spinner"></span> Waiting…';
-    } else {
-      setBusy(start, false);
-    }
-  }
-
-  function renderCellarTransfer(choice) {
-    var counts = [];
-    if (typeof choice.liked_tracks === "number") counts.push(choice.liked_tracks + " liked tracks");
-    if (typeof choice.saved_albums === "number") counts.push(choice.saved_albums + " saved albums");
-    var buttons = [["accept", "Accept transfer"], ["skip", "Skip this run"], ["quit", "Quit"]];
-    return '<div class="new-wine-choice">' +
-      '<div class="new-wine-choice-title">Wine Cellar → New Wine</div>' +
-      '<div class="blast-selection-match">' + esc(choice.artist) + ' · ' +
-        esc(choice.release) + ' · ' + esc(choice.source_track) + '</div>' +
-      '<div class="blast-selection-meta">' + esc(counts.join(" · ")) + '</div>' +
-      '<a href="https://open.spotify.com/album/' + esc(choice.release_id) +
-        '" target="_blank" rel="noopener">Open album in Spotify</a>' +
-      '<div class="new-wine-controls">' + buttons.map(function (item) {
-        return '<button class="' + (item[0] === "accept" ? "primary" : "ghost") +
-          '" data-action="newWineChoice" data-choice="' + item[0] +
-          '" data-request-id="' + esc(choice.request_id) + '">' + item[1] + '</button>';
-      }).join("") + '</div></div>';
-  }
-
-  async function pollNewWineJob(jobId) {
-    try {
-      var job = await api("/commands/flush-new-wine-jobs/" + jobId);
-      renderNewWineJob(job);
-      if (isAnalysisActive(job.status)) {
-        setTimeout(function () { pollNewWineJob(jobId); }, 1500);
-      } else if (job.status === "completed") {
-        showToast("New Wine flush finished", "ok");
-      } else if (job.status === "paused" || job.status === "cancelled") {
-        showToast(job.detail || "New Wine flush stopped", "ok");
-      } else {
-        showToast("New Wine flush " + job.status, "err");
-      }
-    } catch (e) {
-      renderError(document.getElementById("newWineProgress"), e);
-      setBusy(document.querySelector('[data-action="startNewWine"]'), false);
-      showToast("Could not read New Wine progress", "err");
-    }
-  }
-
-  async function restoreActiveNewWineJobs() {
-    try {
-      var jobs = await api("/commands/flush-new-wine-jobs");
-      if (!jobs.length) return;
-      var job = jobs[jobs.length - 1];
-      renderNewWineJob(job);
-      pollNewWineJob(job.job_id);
-      showToast("Reconnected to New Wine flush", "ok");
-    } catch (e) {
-      if (e.status !== 401) showToast("Could not restore New Wine progress", "err");
     }
   }
 
@@ -2945,8 +2735,6 @@ import { queue3Actions, queue3Job } from "/cockpit/assets/queue-3-v1.js";
   var flushModeEpoch = 0;
   var flushModeTimer = null;
   var flushModeChanging = false;
-  var flushModeWineLocked = false;
-  var flushModeWinePreference = false;
 
   function applyFlushRestrictions() {
     var jobs = {
@@ -2964,22 +2752,7 @@ import { queue3Actions, queue3Job } from "/cockpit/assets/queue-3-v1.js";
         button.title = blocked ? "Flush Mode blocks new starts of this routine." : "";
       });
     });
-    var startWine = document.querySelector('[data-action="startNewWine"]');
-    startWine.dataset.flushBlocked = flushModeStatus ? "false" : "true";
-    startWine.disabled = !flushModeStatus || startWine.dataset.busy === "true" ||
-      Boolean(newWineJob && isAnalysisActive(newWineJob.status));
-    if (newWineJob && isAnalysisActive(newWineJob.status)) return;
-    var wine = document.getElementById("newWineNoDiscovery");
-    if (!flushModeStatus) { wine.disabled = true; return; }
-    if (flushModeStatus.active) {
-      if (!flushModeWineLocked) flushModeWinePreference = wine.checked;
-      flushModeWineLocked = true;
-      wine.checked = true;
-    } else if (flushModeWineLocked) {
-      wine.checked = flushModeWinePreference;
-      flushModeWineLocked = false;
-    }
-    wine.disabled = flushModeStatus.active;
+    setWineFlushMode(flushModeStatus);
   }
 
   function renderFlushMode(status) {
@@ -3049,6 +2822,7 @@ import { queue3Actions, queue3Job } from "/cockpit/assets/queue-3-v1.js";
     ...discoveryActions,
     ...albumDiscoveryActions,
     ...queue3Actions,
+    ...newWineActions,
     startNewYear: startAnnualRoutines,
     cancelNewYear() { return annualJob.cancel(); },
     async flushModeControl(btn) { return changeFlushControl(btn); },
@@ -3568,65 +3342,6 @@ import { queue3Actions, queue3Job } from "/cockpit/assets/queue-3-v1.js";
       } catch (e) {
         btn.disabled = false;
         showToast(e.detail || "Could not stop discography planning", "err");
-      }
-    },
-
-    async startNewWine(btn) {
-      var dryRun = document.getElementById("newWineDryRun").checked;
-      var noDiscovery = document.getElementById("newWineNoDiscovery").checked;
-      var chooseAlbumEndpoints = document.getElementById("newWineChooseEndpoints").checked;
-      var out = document.getElementById("newWineProgress");
-      if (!dryRun && !confirm("Apply the New Wine flush to Spotify?")) return;
-      var q = new URLSearchParams();
-      q.set("dry_run", dryRun ? "true" : "false");
-      q.set("no_discovery", noDiscovery ? "true" : "false");
-      q.set("choose_album_endpoints", chooseAlbumEndpoints ? "true" : "false");
-      setBusy(btn, true, "Starting…");
-      try {
-        var job = await api("/commands/flush-new-wine?" + q.toString(), { method: "POST" });
-        renderNewWineJob(job);
-        pollNewWineJob(job.job_id);
-      } catch (e) {
-        var detail = e.data && e.data.detail;
-        var activeJobId = e.status === 409 && detail && detail.job_id;
-        if (activeJobId && detail.command === "flush_new_wine") {
-          await pollNewWineJob(activeJobId);
-          showToast("Reconnected to New Wine flush", "ok");
-          return;
-        }
-        renderError(out, e);
-        setBusy(btn, false);
-        showToast("Could not start New Wine flush", "err");
-      }
-    },
-
-    async newWineChoice(btn) {
-      if (!newWineJob || !newWineJob.job_id) return;
-      btn.disabled = true;
-      try {
-        var job = await api(
-          "/commands/flush-new-wine-jobs/" + newWineJob.job_id + "/choice",
-          { method: "POST", json: { choice: btn.dataset.choice, request_id: btn.dataset.requestId || null } }
-        );
-        renderNewWineJob(job);
-      } catch (e) {
-        btn.disabled = false;
-        showToast(e.detail || "Could not submit release choice", "err");
-      }
-    },
-
-    async cancelNewWine(btn) {
-      if (!newWineJob || !newWineJob.job_id) return;
-      btn.disabled = true;
-      try {
-        var job = await api(
-          "/commands/flush-new-wine-jobs/" + newWineJob.job_id + "/cancel",
-          { method: "POST" }
-        );
-        renderNewWineJob(job);
-      } catch (e) {
-        btn.disabled = false;
-        showToast(e.detail || "Could not stop New Wine flush", "err");
       }
     },
 
@@ -4235,7 +3950,7 @@ import { queue3Actions, queue3Job } from "/cockpit/assets/queue-3-v1.js";
     restoreActiveQueueJobs();
     queue2Job.restore();
     queue3Job.restore();
-    restoreActiveNewWineJobs();
+    newWineJob.restore();
     restoreActiveSlowListeningJobs();
     restoreActiveSomethingOldJobs();
     restoreActiveRequeueForADreamJobs();
@@ -4252,6 +3967,7 @@ import { queue3Actions, queue3Job } from "/cockpit/assets/queue-3-v1.js";
       newKidsJob.reset();
       queue2Job.reset();
       queue3Job.reset();
+      resetNewWine();
       annualJob.reset();
     },
     notify: showToast,
