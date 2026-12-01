@@ -76,7 +76,7 @@ function playlistSummary(job) {
   </div>`;
 }
 
-function renderLog(entries) {
+export function renderLog(entries) {
   const rows = entries
     .map((entry) => {
       const timestamp = new Date(entry.timestamp);
@@ -113,6 +113,7 @@ export class PlaylistJob {
   #job = null;
   #timer;
   #generation = 0;
+  #submission = null;
 
   constructor(config) {
     this.config = config;
@@ -128,6 +129,7 @@ export class PlaylistJob {
 
   async launch(parameters) {
     const generation = this.#interrupt();
+    this.#submission = null;
     setBusy(this.start, true, "Starting…");
     try {
       const job = await api(`${this.config.path}?${parameters}`, {
@@ -188,12 +190,27 @@ export class PlaylistJob {
     );
   }
 
+  submitChoice(button, json) {
+    if (
+      this.#job?.status !== "waiting" ||
+      !this.output.contains(button) ||
+      button.disabled
+    )
+      return;
+    return this.#submit(
+      "choice",
+      { method: "POST", json },
+      "Could not submit release choice",
+    );
+  }
+
   cancelMatch(button) {
     if (this.#ownsChoice(button)) return this.cancel();
   }
 
   reset() {
     this.#interrupt();
+    this.#submission = null;
     this.#job = null;
     this.output.replaceChildren();
     this.output.classList.remove("show");
@@ -251,11 +268,15 @@ export class PlaylistJob {
   }
 
   async #submit(endpoint, options, failure) {
+    if (this.#submission !== null) return;
     const id = this.#job.job_id;
     const generation = this.#interrupt();
+    this.#submission = generation;
     const controls = [
       this.stop,
-      ...this.output.querySelectorAll(".new-wine-choice button"),
+      ...this.output.querySelectorAll(
+        ".new-wine-choice :is(button, input, select)",
+      ),
     ].filter((control) => !control.disabled);
     for (const control of controls) control.disabled = true;
     try {
@@ -266,6 +287,8 @@ export class PlaylistJob {
       for (const control of controls) control.disabled = false;
       showToast(error.detail || failure, "err");
       this.#timer = setTimeout(() => this.#poll(id, generation), pollDelay);
+    } finally {
+      if (this.#submission === generation) this.#submission = null;
     }
   }
 
@@ -296,7 +319,8 @@ export class PlaylistJob {
     if (this.config.lockDryRun) this.dryRun.disabled = active;
     this.stop.hidden = !active;
     this.stop.disabled = job.status === "cancelling";
-    if (active && !this.start.disabled) setBusy(this.start, true, "Running…");
+    if (active && this.start.dataset.busy !== "true")
+      setBusy(this.start, true, "Running…");
     if (!active && this.start.dataset.busy === "true")
       setBusy(this.start, false);
     if (this.config.renderProgress) {

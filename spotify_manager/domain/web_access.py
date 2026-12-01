@@ -13,6 +13,7 @@ COCKPIT_ASSETS = frozenset(
         "playlist-job-v1.js",
         "recovery-v1.js",
         "annual-v1.js",
+        "album-discovery-v1.js",
         "discovery-v1.js",
         "session-v1.js",
         "signal-board-v1.js",

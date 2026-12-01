@@ -274,15 +274,15 @@
       </div>
     </section>
 
-    <section class="card" id="newKidsCard">
-      <h2>New kids on the block</h2>
+    <section class="card" id="newKidsCard" aria-labelledby="newKidsTitle">
+      <h2 id="newKidsTitle">New kids on the block</h2>
       <label class="inline">
         <input type="checkbox" id="newKidsDryRun" checked />
         Dry run
       </label>
       <div class="analysis-actions">
         <button class="primary" data-action="startNewKids">Run</button>
-        <button class="danger cancel" data-action="cancelNewKids" hidden title="Stop flush">×</button>
+        <button class="danger cancel" data-action="cancelNewKids" hidden title="Stop New Kids" aria-label="Stop New Kids">×</button>
       </div>
       <div class="analysis-progress" id="newKidsProgress"></div>
     </section>
@@ -334,15 +334,15 @@
       <div class="analysis-progress" id="queueProgress"></div>
     </section>
 
-    <section class="card" id="queue2Card">
-      <h2>The queue 2</h2>
+    <section class="card" id="queue2Card" aria-labelledby="queue2Title">
+      <h2 id="queue2Title">The queue 2</h2>
       <label class="inline">
         <input type="checkbox" id="queue2DryRun" checked />
         Dry run
       </label>
       <div class="analysis-actions">
         <button class="primary" data-action="startQueue2">Run</button>
-        <button class="danger cancel" data-action="cancelQueue2" hidden title="Stop flush">×</button>
+        <button class="danger cancel" data-action="cancelQueue2" hidden title="Stop Queue 2" aria-label="Stop Queue 2">×</button>
       </div>
       <div class="analysis-progress" id="queue2Progress"></div>
     </section>
@@ -558,6 +558,7 @@ import { retainMatchingPrompt, trackMatchChoice } from "/cockpit/assets/playlist
 import { recoveryActions, recoveryJob, resetRecoveryJobs, restoreRecoveryJobs } from "/cockpit/assets/recovery-v1.js";
 import { annualJob, startAnnualRoutines } from "/cockpit/assets/annual-v1.js";
 import { discoveryActions, foundArtJob } from "/cockpit/assets/discovery-v1.js";
+import { albumDiscoveryActions, newKidsJob, queue2Job } from "/cockpit/assets/album-discovery-v1.js";
 
 (function () {
   "use strict";
@@ -565,9 +566,7 @@ import { discoveryActions, foundArtJob } from "/cockpit/assets/discovery-v1.js";
   var app = document.getElementById("app");
   var analysisJobs = {};
   var sauvignonJob = null;
-  var newKidsJob = null;
   var queueJob = null;
-  var queue2Job = null;
   var queue3Job = null;
   var newWineJob = null;
   var slowListeningJob = null;
@@ -1546,348 +1545,6 @@ import { discoveryActions, foundArtJob } from "/cockpit/assets/discovery-v1.js";
     } catch (e) {
       if (e.status !== 401) showToast("Could not restore Queue progress", "err");
     }
-  }
-
-  function renderReleasePlan(choice, kind) {
-    var catalogue = (choice.releases || []).map(function (release) {
-      var optional = release.release_type !== "Album" && release.release_type !== "EP";
-      return '<div class="plan-release" data-release-id="' + esc(release.spotify_id) +
-        '" data-release-name="' + esc(release.name) + '" data-release-type="' + esc(release.release_type) + '"' +
-        (optional && release.spotify_id !== choice.current_release_id ? ' hidden' : '') + '><div>' + esc(release.name) +
-        (release.spotify_id === choice.current_release_id ? ' · current album' : '') + '</div><div class="playlist-dates">' +
-        esc(release.release_type) + ' · ' + esc(release.release_date) + ' · ' + esc(release.total_tracks) + ' tracks' +
-        (release.saved ? ' · saved' : '') + '</div><button class="ghost" data-action="editNewKidsPlan" data-operation="add" data-id="' +
-        esc(release.spotify_id) + '">Add to plan</button></div>';
-    }).join("");
-    var filters = ["Single", "Compilation", "Live"].map(function (type) {
-      return '<label><input type="checkbox" data-plan-filter="' + type + '"> ' + type + ' releases</label>';
-    }).join("");
-    var resolution = choice.migration && !choice.current_release_id
-      ? '<label>Current edition<select data-plan-current><option value="">Choose the current album</option>' +
-        (choice.releases || []).map(function (release) { return '<option value="' + esc(release.spotify_id) + '">' +
-          esc(release.name) + ' · ' + esc(release.release_date) + '</option>'; }).join('') + '</select></label>' +
-        '<label><input type="checkbox" data-plan-confirm-current> I confirm this edition contains the current track</label>' : '';
-    var context = choice.migration
-      ? 'Current album: ' + esc(choice.queue_album || "Unknown") + ' · current track: ' + esc(choice.current_track || "Unknown") +
-        '. Include the current album in the plan. Earlier entries count as completed; listening continues at the current track.'
-      : 'Queue 2 album: ' + esc(choice.queue_album || "Unknown") + '. Choose it explicitly to include it. Listening starts at the first selected release.';
-    return '<div class="new-wine-choice new-kids-plan" data-new-kids-plan="' + esc(choice.request_id) +
-      '" data-kind="' + esc(kind) + '" data-current-id="' + esc(choice.current_release_id || '') +
-      '" data-migration="' + (choice.migration ? 'true' : 'false') + '" data-selection="' + esc(JSON.stringify(choice.selected_release_ids || [])) +
-      '"><div class="new-wine-choice-title">' + esc(choice.artist) +
-      (choice.migration ? ' · migrate existing listening plan' : ' · choose a four-release plan') +
-      '</div><div class="playlist-dates">' + context + '</div>' + resolution +
-      (choice.notice ? '<div role="status">' + esc(choice.notice) + '</div>' : '') +
-      '<ol class="plan-order" aria-label="Listening order"></ol><div class="plan-count">0 / 4 selected</div>' +
-      '<div class="plan-filters">' + filters + '</div><div class="plan-catalogue">' + (catalogue || 'No releases found.') + '</div>' +
-      '<label><input type="checkbox" data-plan-short> Confirm a shorter plan (1–3 releases)</label>' +
-      '<div class="plan-controls"><button data-action="submitNewKidsPlan" data-choice="plan_select" disabled>Use this plan</button>' +
-      '<button class="ghost" data-action="submitNewKidsPlan" data-choice="__skip__">' + (choice.migration ? 'Skip artist this run' : 'Skip transfer') + '</button>' +
-      '<button class="danger" data-action="submitNewKidsPlan" data-choice="__quit__">Quit</button></div></div>';
-  }
-
-  function updateReleasePlan(editor) {
-    var selected = JSON.parse(editor.dataset.selection);
-    var names = {};
-    editor.querySelectorAll('[data-release-id]').forEach(function (row) {
-      names[row.dataset.releaseId] = row.dataset.releaseName;
-      row.querySelector('button').disabled = selected.length >= 4 || selected.indexOf(row.dataset.releaseId) !== -1;
-      var filter = Array.from(editor.querySelectorAll('[data-plan-filter]')).find(function (input) {
-        return input.dataset.planFilter === row.dataset.releaseType;
-      });
-      row.hidden = row.dataset.releaseId !== editor.dataset.currentId && Boolean(filter && !filter.checked);
-    });
-    editor.querySelector('.plan-order').innerHTML = selected.map(function (id, index) {
-      return '<li>' + esc(names[id]) + '<div>' + ['up', 'down', 'remove'].map(function (operation) {
-        var disabled = (operation === 'up' && index === 0) || (operation === 'down' && index === selected.length - 1) ||
-          (operation === 'remove' && id === editor.dataset.currentId);
-        var label = operation === 'up' ? 'Move up' : (operation === 'down' ? 'Move down' : 'Remove');
-        return '<button class="ghost" data-action="editNewKidsPlan" data-operation="' + operation + '" data-id="' +
-          esc(id) + '" aria-label="' + label + ' ' + esc(names[id]) + '"' + (disabled ? ' disabled' : '') + '>' + label + '</button>';
-      }).join('') + '</div></li>';
-    }).join('');
-    editor.querySelector('.plan-count').textContent = selected.length + ' / 4 selected';
-    var current = editor.querySelector('[data-plan-current]');
-    var unresolved = current && (!current.value || selected.indexOf(current.value) === -1 || !editor.querySelector('[data-plan-confirm-current]').checked);
-    editor.querySelector('[data-choice="plan_select"]').disabled = !selected.length || unresolved ||
-      (selected.length < 4 && !editor.querySelector('[data-plan-short]').checked);
-  }
-
-  function editReleasePlan(btn) {
-    var editor = btn.closest('[data-new-kids-plan]');
-    var selected = JSON.parse(editor.dataset.selection);
-    var index = selected.indexOf(btn.dataset.id);
-    var operation = btn.dataset.operation;
-    if (operation === 'add' && index === -1 && selected.length < 4) selected.push(btn.dataset.id);
-    if (operation === 'remove' && index !== -1) selected.splice(index, 1);
-    var next = index + (operation === 'up' ? -1 : 1);
-    if ((operation === 'up' || operation === 'down') && index !== -1 && next >= 0 && next < selected.length) {
-      selected[index] = selected[next]; selected[next] = btn.dataset.id;
-    }
-    editor.dataset.selection = JSON.stringify(selected);
-    updateReleasePlan(editor);
-    var focusButton = Array.from(editor.querySelectorAll('[data-action="editNewKidsPlan"]')).find(function (candidate) {
-      return candidate.dataset.id === btn.dataset.id && candidate.dataset.operation === operation && !candidate.disabled;
-    });
-    if (!focusButton) {
-      focusButton = Array.from(editor.querySelectorAll('[data-action="editNewKidsPlan"]')).find(function (candidate) {
-        return candidate.dataset.id === btn.dataset.id && !candidate.disabled;
-      });
-    }
-    if (focusButton) focusButton.focus({ preventScroll: true });
-  }
-
-  async function submitReleasePlan(btn) {
-    var editor = btn.closest('[data-new-kids-plan]');
-    var kind = editor.dataset.kind;
-    var currentJob = kind === 'queue2' ? queue2Job : newKidsJob;
-    var route = kind === 'queue2' ? 'flush-queue-2' : 'flush-new-kids';
-    var buttons = editor.querySelectorAll('button');
-    buttons.forEach(function (button) { button.disabled = true; });
-    try {
-      var job = await api('/commands/' + route + '-jobs/' + currentJob.job_id + '/choice', {
-        method: 'POST', json: { choice: btn.dataset.choice, release_ids: JSON.parse(editor.dataset.selection),
-          confirm_short: editor.querySelector('[data-plan-short]').checked, request_id: editor.dataset.newKidsPlan,
-          current_release_id: editor.dataset.currentId || (editor.querySelector('[data-plan-current]') || {}).value || null,
-          confirm_current: Boolean((editor.querySelector('[data-plan-confirm-current]') || {}).checked) }
-      });
-      renderAlbumDiscoveryJob(kind, job);
-    } catch (e) {
-      buttons.forEach(function (button) { button.disabled = false; });
-      updateReleasePlan(editor);
-      showToast(e.detail || 'Could not submit release plan', 'err');
-    }
-  }
-
-  document.addEventListener('change', function (event) {
-    if (!event.target.matches('[data-plan-filter], [data-plan-short], [data-plan-current], [data-plan-confirm-current]')) return;
-    updateReleasePlan(event.target.closest('[data-new-kids-plan]'));
-  });
-
-  function renderAlbumDiscoveryJob(kind, job) {
-    var isQueue2 = kind === "queue2";
-    var progressId = isQueue2 ? "queue2Progress" : "newKidsProgress";
-    var dryRunId = isQueue2 ? "queue2DryRun" : "newKidsDryRun";
-    var startAction = isQueue2 ? "startQueue2" : "startNewKids";
-    var cancelAction = isQueue2 ? "cancelQueue2" : "cancelNewKids";
-    var choiceAction = isQueue2 ? "queue2Choice" : "newKidsChoice";
-    if (isQueue2) queue2Job = job;
-    else newKidsJob = job;
-    var out = document.getElementById(progressId);
-    var start = document.querySelector('[data-action="' + startAction + '"]');
-    var cancel = document.querySelector('[data-action="' + cancelAction + '"]');
-    document.getElementById(dryRunId).checked = Boolean(job.dry_run);
-    var processed = typeof job.processed === "number" ? job.processed : 0;
-    var total = typeof job.total === "number" ? Math.max(job.total, processed) : null;
-    var pct = total === null
-      ? null
-      : (total === 0 ? 100 : Math.min(100, Math.round(processed * 100 / total)));
-    var meter = pct === null
-      ? '<div class="meter"><span class="indeterminate"></span></div>'
-      : '<div class="meter"><span style="width:' + pct + '%"></span></div>';
-    var count = total === null ? esc(processed) : esc(processed + " / " + total);
-    var results = job.new_kids_results || [];
-    var promoted = results.filter(function (item) {
-      return item.action === "great discovery";
-    }).length;
-    var unlucky = results.filter(function (item) {
-      return item.action === "unlucky";
-    }).length;
-    var unfollowed = results.filter(function (item) {
-      return item.action === "unfollowed";
-    }).length;
-    var summary = results.length
-      ? '<div class="blast-summary">' +
-          '<div><strong>' + esc(job.advanced || 0) + '</strong><span>Advanced</span></div>' +
-          '<div><strong>' + esc(promoted) + '</strong><span>Promoted</span></div>' +
-          '<div><strong>' + esc(unlucky + unfollowed) + '</strong><span>Released</span></div>' +
-        '</div>'
-      : "";
-    var resultRows = results.map(function (item) {
-      var next = item.target_track || "";
-      if (item.target_release && item.target_release !== item.source_release) {
-        next = item.target_release + (next ? " · " + next : "");
-      }
-      var album = "";
-      if (item.album_decision) {
-        album = ' · album ' + item.album_decision;
-        if (typeof item.album_liked_tracks === "number") {
-          album += ' ' + item.album_liked_tracks + '/' + item.album_total_tracks;
-        }
-      }
-      var reasons = (item.qualification_reasons || []).length
-        ? '<div class="playlist-dates">' + esc(item.qualification_reasons.join(" · ")) + '</div>'
-        : "";
-      var composer = item.composer_playlist
-        ? '<div class="playlist-dates">' + esc(item.composer_playlist) +
-          (item.composer_position ? ' · work ' + esc(item.composer_position) + '/' +
-            esc(item.composer_limit || 40) : '') +
-          '</div>'
-        : "";
-      return '<div class="blast-selection new-kids-result">' +
-        '<div class="blast-selection-title">' + esc(item.artist) + ' · ' +
-          esc(item.source_track) + '</div>' +
-        '<div class="blast-selection-match">' + esc(item.source_release) +
-          (next ? ' → ' + esc(next) : '') + '</div>' +
-        '<div class="blast-selection-meta">' +
-          (item.current_liked ? "liked" : "unliked") + ' · streak ' +
-          esc(item.consecutive_unliked) + ' · <span class="blast-action">' +
-          esc(item.action) + '</span>' + esc(album) + '</div>' + composer + reasons + '</div>';
-    }).join("");
-    var transferRows = [];
-    (job.new_kids_prefill || []).forEach(function (item) {
-      transferRows.push({ stage: "before", item: item });
-    });
-    (job.new_kids_postfill || []).forEach(function (item) {
-      transferRows.push({ stage: "after", item: item });
-    });
-    var transferTitle = isQueue2 ? "New Kids prefill" : "Queue 2 transfer";
-    var transfers = transferRows.length
-      ? '<div class="new-wine-refill"><div class="new-wine-choice-title">' + transferTitle + '</div>' +
-          transferRows.map(function (entry) {
-            return '<div class="blast-selection new-wine-cellar-result">' +
-              '<div class="blast-selection-title">' + esc(entry.item.artist) + ' · ' +
-                esc(entry.item.track) + '</div>' +
-              '<div class="blast-selection-meta">' + esc(entry.stage) + ' · ' +
-                '<span class="blast-action">' + esc(entry.item.action) + '</span></div></div>';
-          }).join("") + '</div>'
-      : "";
-    var pending = "";
-    if (job.new_kids_pending_choice && job.new_kids_pending_choice.kind === "release_plan") {
-      pending = renderReleasePlan(job.new_kids_pending_choice, kind);
-    } else if (job.new_kids_pending_choice) {
-      var releaseButtons = (job.new_kids_pending_choice.releases || []).map(function (release) {
-        var rank = typeof release.popularity === "number"
-          ? "popularity " + release.popularity
-          : (release.top_track_rank ? "top track #" + release.top_track_rank : "unranked");
-        return '<button class="ghost" data-action="' + choiceAction + '" data-choice="' +
-          esc(release.spotify_id) + '">' +
-          '<span class="new-wine-option-name">' + esc(release.name) + '</span>' +
-          '<span class="new-wine-option-meta">' + esc(release.release_type) + ' · ' +
-            esc(release.release_date) + ' · ' + esc(release.total_tracks) + ' tracks · ' +
-            esc(rank) + (release.saved ? ' · saved' : '') + '</span></button>';
-      }).join("");
-      pending = '<div class="new-wine-choice">' +
-        '<div class="new-wine-choice-title">' +
-          esc(job.new_kids_pending_choice.artist) + '</div>' +
-        '<div class="new-wine-options">' + releaseButtons + '</div>' +
-        '<div class="new-wine-controls">' +
-          '<button class="ghost" data-action="' + choiceAction + '" data-choice="__skip__">Skip</button>' +
-          '<button class="danger" data-action="' + choiceAction + '" data-choice="__quit__">Quit</button>' +
-        '</div></div>';
-    }
-    var logRows = (job.logs || []).map(function (entry) {
-      var timestamp = new Date(entry.timestamp);
-      var time = isNaN(timestamp.getTime())
-        ? ""
-        : timestamp.toLocaleTimeString([], { hour: "2-digit", minute: "2-digit", second: "2-digit" });
-      return '<div class="analysis-log-line" data-sequence="' + esc(entry.sequence) + '">' +
-        '<span class="analysis-log-time">' + esc(time) + '</span>' +
-        '<span class="analysis-log-message">' + esc(entry.message) + '</span></div>';
-    }).join("");
-    if (!logRows) {
-      logRows = '<div class="analysis-log-line"><span class="analysis-log-time"></span>' +
-        '<span class="analysis-log-message">Waiting for activity…</span></div>';
-    }
-    var state = (job.dry_run ? "Dry run · " : "") + (job.detail || job.status);
-    if (job.new_kids_resumed) state += " · resumed";
-    if (job.retry_at) {
-      var retryDate = new Date(job.retry_at);
-      if (!isNaN(retryDate.getTime())) state += " · retry at " + retryDate.toLocaleString();
-    }
-    var retainedEditor = out.querySelector('[data-new-kids-plan]');
-    var retainedFocus = retainedEditor && retainedEditor.contains(document.activeElement) ? document.activeElement : null;
-    var retainedCatalogue = retainedEditor && retainedEditor.querySelector('.plan-catalogue');
-    var retainedScrollTop = retainedCatalogue ? retainedCatalogue.scrollTop : 0;
-    out.innerHTML = '<div class="analysis-state">' + esc(state) + ' · ' + count + '</div>' +
-      meter + summary + resultRows + transfers + pending +
-      '<div class="analysis-log" role="log" aria-live="polite">' + logRows + '</div>';
-    var newEditor = out.querySelector('[data-new-kids-plan]');
-    if (retainedEditor && newEditor && retainedEditor.dataset.newKidsPlan === newEditor.dataset.newKidsPlan) {
-      newEditor.replaceWith(retainedEditor);
-      if (retainedFocus) retainedFocus.focus({ preventScroll: true });
-      // Reinserting a scroll container can reset its offset even on the same node.
-      if (retainedCatalogue) retainedCatalogue.scrollTop = retainedScrollTop;
-    } else if (newEditor) {
-      updateReleasePlan(newEditor);
-    }
-    out.classList.add("show");
-    var log = out.querySelector(".analysis-log");
-    if (log) log.scrollTop = log.scrollHeight;
-    var active = isAnalysisActive(job.status);
-    cancel.hidden = !active;
-    cancel.disabled = job.status === "cancelling";
-    if (active) {
-      if (!start.disabled) setBusy(start, true, "Running…");
-      if (job.status === "waiting") start.innerHTML = '<span class="spinner"></span> Waiting…';
-    } else {
-      setBusy(start, false);
-    }
-  }
-
-  function renderNewKidsJob(job) {
-    renderAlbumDiscoveryJob("newKids", job);
-  }
-
-  function renderQueue2Job(job) {
-    renderAlbumDiscoveryJob("queue2", job);
-  }
-
-  async function pollAlbumDiscoveryJob(kind, jobId) {
-    var isQueue2 = kind === "queue2";
-    var route = isQueue2 ? "flush-queue-2" : "flush-new-kids";
-    var label = isQueue2 ? "Queue 2" : "New Kids";
-    var progressId = isQueue2 ? "queue2Progress" : "newKidsProgress";
-    var startAction = isQueue2 ? "startQueue2" : "startNewKids";
-    try {
-      var job = await api("/commands/" + route + "-jobs/" + jobId);
-      renderAlbumDiscoveryJob(kind, job);
-      if (isAnalysisActive(job.status)) {
-        setTimeout(function () { pollAlbumDiscoveryJob(kind, jobId); }, 1500);
-      } else if (job.status === "completed") {
-        showToast(label + " flush finished", "ok");
-      } else if (job.status === "paused" || job.status === "cancelled") {
-        showToast(job.detail || label + " flush stopped", "ok");
-      } else {
-        showToast(label + " flush " + job.status, "err");
-      }
-    } catch (e) {
-      renderError(document.getElementById(progressId), e);
-      setBusy(document.querySelector('[data-action="' + startAction + '"]'), false);
-      showToast("Could not read " + label + " progress", "err");
-    }
-  }
-
-  function pollNewKidsJob(jobId) {
-    return pollAlbumDiscoveryJob("newKids", jobId);
-  }
-
-  function pollQueue2Job(jobId) {
-    return pollAlbumDiscoveryJob("queue2", jobId);
-  }
-
-  async function restoreActiveAlbumDiscoveryJobs(kind) {
-    var isQueue2 = kind === "queue2";
-    var route = isQueue2 ? "flush-queue-2" : "flush-new-kids";
-    var label = isQueue2 ? "Queue 2" : "New Kids";
-    try {
-      var jobs = await api("/commands/" + route + "-jobs");
-      if (!jobs.length) return;
-      var job = jobs[jobs.length - 1];
-      renderAlbumDiscoveryJob(kind, job);
-      pollAlbumDiscoveryJob(kind, job.job_id);
-      showToast("Reconnected to " + label + " flush", "ok");
-    } catch (e) {
-      if (e.status !== 401) showToast("Could not restore " + label + " progress", "err");
-    }
-  }
-
-  function restoreActiveNewKidsJobs() {
-    return restoreActiveAlbumDiscoveryJobs("newKids");
-  }
-
-  function restoreActiveQueue2Jobs() {
-    return restoreActiveAlbumDiscoveryJobs("queue2");
   }
 
   function renderQueue3Job(job) {
@@ -3452,74 +3109,6 @@ import { discoveryActions, foundArtJob } from "/cockpit/assets/discovery-v1.js";
   }
 
   // ---- Actions -----------------------------------------------------------
-  async function startAlbumDiscovery(kind, btn) {
-    var isQueue2 = kind === "queue2";
-    var dryRunId = isQueue2 ? "queue2DryRun" : "newKidsDryRun";
-    var progressId = isQueue2 ? "queue2Progress" : "newKidsProgress";
-    var route = isQueue2 ? "flush-queue-2" : "flush-new-kids";
-    var command = isQueue2 ? "flush_queue_2" : "flush_new_kids";
-    var label = isQueue2 ? "Queue 2" : "New Kids";
-    var dryRun = document.getElementById(dryRunId).checked;
-    var out = document.getElementById(progressId);
-    if (!dryRun && !confirm("Apply the " + label + " flush to Spotify?")) return;
-    var q = new URLSearchParams();
-    q.set("dry_run", dryRun ? "true" : "false");
-    setBusy(btn, true, "Starting…");
-    try {
-      var job = await api("/commands/" + route + "?" + q.toString(), { method: "POST" });
-      renderAlbumDiscoveryJob(kind, job);
-      pollAlbumDiscoveryJob(kind, job.job_id);
-    } catch (e) {
-      var detail = e.data && e.data.detail;
-      var activeJobId = e.status === 409 && detail && detail.job_id;
-      if (activeJobId && detail.command === command) {
-        await pollAlbumDiscoveryJob(kind, activeJobId);
-        showToast("Reconnected to " + label + " flush", "ok");
-        return;
-      }
-      renderError(out, e);
-      setBusy(btn, false);
-      showToast("Could not start " + label + " flush", "err");
-    }
-  }
-
-  async function submitAlbumDiscoveryChoice(kind, btn) {
-    var isQueue2 = kind === "queue2";
-    var currentJob = isQueue2 ? queue2Job : newKidsJob;
-    var route = isQueue2 ? "flush-queue-2" : "flush-new-kids";
-    if (!currentJob || !currentJob.job_id) return;
-    btn.disabled = true;
-    try {
-      var job = await api(
-        "/commands/" + route + "-jobs/" + currentJob.job_id + "/choice",
-        { method: "POST", json: { choice: btn.dataset.choice } }
-      );
-      renderAlbumDiscoveryJob(kind, job);
-    } catch (e) {
-      btn.disabled = false;
-      showToast(e.detail || "Could not submit release choice", "err");
-    }
-  }
-
-  async function cancelAlbumDiscovery(kind, btn) {
-    var isQueue2 = kind === "queue2";
-    var currentJob = isQueue2 ? queue2Job : newKidsJob;
-    var route = isQueue2 ? "flush-queue-2" : "flush-new-kids";
-    var label = isQueue2 ? "Queue 2" : "New Kids";
-    if (!currentJob || !currentJob.job_id) return;
-    btn.disabled = true;
-    try {
-      var job = await api(
-        "/commands/" + route + "-jobs/" + currentJob.job_id + "/cancel",
-        { method: "POST" }
-      );
-      renderAlbumDiscoveryJob(kind, job);
-    } catch (e) {
-      btn.disabled = false;
-      showToast(e.detail || "Could not stop " + label + " flush", "err");
-    }
-  }
-
   async function startQueue3WebJob(btn, annualOnly) {
     var dryRun = document.getElementById("queue3DryRun").checked;
     var out = document.getElementById("queue3Progress");
@@ -3685,12 +3274,11 @@ import { discoveryActions, foundArtJob } from "/cockpit/assets/discovery-v1.js";
   var actions = {
     ...recoveryActions,
     ...discoveryActions,
+    ...albumDiscoveryActions,
     startNewYear: startAnnualRoutines,
     cancelNewYear() { return annualJob.cancel(); },
     async flushModeControl(btn) { return changeFlushControl(btn); },
     async checkFlushMode(btn) { return checkFlushMode(btn); },
-    editNewKidsPlan(btn) { editReleasePlan(btn); },
-    async submitNewKidsPlan(btn) { return submitReleasePlan(btn); },
     async openSharedState(btn) {
       setBusy(btn, true, "Loading state…");
       try {
@@ -4207,30 +3795,6 @@ import { discoveryActions, foundArtJob } from "/cockpit/assets/discovery-v1.js";
         btn.disabled = false;
         showToast(e.detail || "Could not stop discography planning", "err");
       }
-    },
-
-    async startNewKids(btn) {
-      return startAlbumDiscovery("newKids", btn);
-    },
-
-    async newKidsChoice(btn) {
-      return submitAlbumDiscoveryChoice("newKids", btn);
-    },
-
-    async cancelNewKids(btn) {
-      return cancelAlbumDiscovery("newKids", btn);
-    },
-
-    async startQueue2(btn) {
-      return startAlbumDiscovery("queue2", btn);
-    },
-
-    async queue2Choice(btn) {
-      return submitAlbumDiscoveryChoice("queue2", btn);
-    },
-
-    async cancelQueue2(btn) {
-      return cancelAlbumDiscovery("queue2", btn);
     },
 
     async startQueue3(btn) {
@@ -4905,9 +4469,9 @@ import { discoveryActions, foundArtJob } from "/cockpit/assets/discovery-v1.js";
     restoreActiveSauvignonJobs();
     restoreActiveReleaseCheckJobs();
     restoreActiveDiscographyJobs();
-    restoreActiveNewKidsJobs();
+    newKidsJob.restore();
     restoreActiveQueueJobs();
-    restoreActiveQueue2Jobs();
+    queue2Job.restore();
     restoreActiveQueue3Jobs();
     restoreActiveNewWineJobs();
     restoreActiveSlowListeningJobs();
@@ -4923,6 +4487,8 @@ import { discoveryActions, foundArtJob } from "/cockpit/assets/discovery-v1.js";
     onLock() {
       resetRecoveryJobs();
       foundArtJob.reset();
+      newKidsJob.reset();
+      queue2Job.reset();
       annualJob.reset();
     },
     notify: showToast,
