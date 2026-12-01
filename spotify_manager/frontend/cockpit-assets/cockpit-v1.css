@@ -27,6 +27,9 @@
   gap: var(--space);
   align-items: start;
 }
+.cockpit-column {
+  display: contents;
+}
 .card {
   min-width: 0;
   background: var(--panel-glass);
@@ -553,6 +556,37 @@ details.commands[open] summary::after {
 .analysis-log-message {
   overflow-wrap: anywhere;
 }
+
+#newYearCard .panel-strip {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto auto auto;
+}
+#newYearCard .panel-strip > h2 {
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+
+.annual-rankings details {
+  border-block-start: 1px solid var(--border);
+}
+.annual-rankings summary {
+  padding: 6px 4px;
+  font-size: var(--control-type);
+  font-weight: 650;
+  cursor: pointer;
+}
+.annual-rankings ol {
+  margin: 0 0 6px;
+  padding-inline-start: 1.5rem;
+  font-size: var(--metadata-type);
+  overflow-wrap: anywhere;
+}
+.annual-rankings li,
+.annual-log-line {
+  padding-block: 2px;
+  overflow-wrap: anywhere;
+}
+
 #stateDialog {
   width: min(920px, calc(100vw - 24px));
   height: min(760px, calc(100dvh - 24px));
@@ -954,7 +988,89 @@ details.commands[open] summary::after {
     transform: translateX(230%);
   }
 }
-@media (min-width: 64rem) {
+@media (min-width: 64rem) and (pointer: fine) {
+  .cockpit-grid {
+    grid-template-columns: minmax(0, 1.12fr) minmax(0, 1fr);
+  }
+  .cockpit-column {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr);
+    gap: var(--space);
+    min-width: 0;
+  }
+  .cockpit-column--right {
+    display: flex;
+    flex-direction: column;
+    align-self: stretch;
+  }
+  .cockpit-column--right > section {
+    display: flex;
+    flex: 1 0 auto;
+    flex-direction: column;
+  }
+  .cockpit-column--right > .independent-module {
+    justify-content: center;
+  }
+  .cockpit-column--right .macro-grid {
+    flex: 1;
+    align-content: space-between;
+  }
+  .lookup-module {
+    grid-column: 1 / -1;
+  }
+  .recovery-grid,
+  .discovery-grid,
+  .listening-grid,
+  .albums-grid {
+    grid-template-columns: minmax(0, 1fr);
+  }
+  .lookup-grid {
+    grid-template-columns: repeat(3, minmax(0, 1fr));
+  }
+  #albumEvaluationCard .panel-strip {
+    grid-template-columns: minmax(0, 1fr) 7rem auto;
+  }
+  #albumEvaluationCard .panel-strip > label[for="albumReference"] {
+    grid-area: 2 / 1;
+  }
+  #albumEvaluationCard .panel-strip > label[for="threshold"] {
+    grid-area: 2 / 2 / auto / -1;
+  }
+  #albumEvaluationCard #albumReference {
+    grid-area: 3 / 1;
+  }
+  #albumEvaluationCard #threshold {
+    grid-area: 3 / 2;
+  }
+  #albumEvaluationCard .btns {
+    grid-area: 3 / 3;
+  }
+  .panel-strip {
+    row-gap: var(--small-gap);
+  }
+  .panel-strip > .inline:not(:first-of-type) {
+    margin-inline-start: 0 !important;
+  }
+  .panel-strip > .blast-control input {
+    width: 3.35rem;
+  }
+  #blastCard .panel-strip {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr) auto;
+    column-gap: var(--space);
+  }
+  #blastCard .panel-strip > h2 {
+    padding-block-start: 0;
+  }
+  #blastCard :is(.blast-target-row, .blast-run-row, .blast-artist-row) {
+    justify-content: flex-end;
+  }
+  #blastCard :is(.blast-run-row, .blast-artist-row) > .inline {
+    margin-inline-end: 0;
+  }
+}
+
+@media (min-width: 64rem) and (not (pointer: fine)) {
   .cockpit-grid {
     grid-template-columns: minmax(0, 1fr) minmax(0, 1.16fr);
   }
@@ -1016,6 +1132,11 @@ details.commands[open] summary::after {
 }
 
 @media (pointer: coarse) {
+  .annual-rankings summary {
+    min-block-size: 44px;
+    align-content: center;
+  }
+
   #stateNamespaceSelect,
   #stateEditor,
   .state-field-row input.state-field-control {

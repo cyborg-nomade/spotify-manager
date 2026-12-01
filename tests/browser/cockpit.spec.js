@@ -105,6 +105,80 @@ test("Dead Air keeps its navigation and panels aligned across viewport sizes", a
   }
 });
 
+test("desktop cockpit columns stay aligned when annual progress expands", async ({
+  page,
+}) => {
+  await page.setViewportSize({ width: 1440, height: 900 });
+  await openCockpit(page);
+  const columns = await page.locator(".cockpit-column").evaluateAll((panels) =>
+    panels.map((panel) => {
+      const cards = Array.from(panel.children, (card) =>
+        card.getBoundingClientRect(),
+      );
+      return {
+        top: cards[0].top,
+        bottom: cards.at(-1).bottom,
+        gaps: cards
+          .slice(1)
+          .map((card, index) => card.top - cards[index].bottom),
+        rowGap: parseFloat(getComputedStyle(panel).rowGap),
+      };
+    }),
+  );
+  expect(columns).toHaveLength(2);
+  expect(columns[0].top).toBe(columns[1].top);
+  expect(columns[0].bottom).toBeCloseTo(columns[1].bottom, 0);
+  for (const { gaps, rowGap } of columns) {
+    for (const gap of gaps) expect(gap).toBeCloseTo(rowGap);
+  }
+
+  const sourceActions = await page
+    .locator(".signal-file-command .analysis-actions")
+    .evaluateAll((groups) =>
+      groups.map((group) => group.getBoundingClientRect().left),
+    );
+  expect(new Set(sourceActions).size).toBe(1);
+  const instrumentActions = await page
+    .locator(".lookup-grid .btns")
+    .evaluateAll((groups) =>
+      groups.map((group) => group.getBoundingClientRect().top),
+    );
+  expect(new Set(instrumentActions).size).toBe(1);
+  const albumLabels = await page
+    .locator("#albumEvaluationCard .panel-strip > label")
+    .evaluateAll((labels) =>
+      labels.map((label) => label.getBoundingClientRect().toJSON()),
+    );
+  expect(albumLabels[0].right).toBeLessThan(albumLabels[1].left);
+  expect(albumLabels[0].top).toBe(albumLabels[1].top);
+
+  const recovery = page.locator(".recovery-module");
+  const rightPanels = page.locator(".cockpit-column--right > section");
+  const recoveryBefore = await recovery.boundingBox();
+  const heightsBefore = await rightPanels.evaluateAll((panels) =>
+    panels.map((panel) => panel.getBoundingClientRect().height),
+  );
+  const annual = page.getByRole("region", { name: "New Year's Routines" });
+  await annual.getByRole("button", { name: "Run", exact: true }).click();
+  await expect(annual.getByText("Choose a Spotify album")).toBeVisible();
+  expect((await recovery.boundingBox()).y).toBeGreaterThan(recoveryBefore.y);
+  const heightGains = await rightPanels.evaluateAll(
+    (panels, before) =>
+      panels.map(
+        (panel, index) => panel.getBoundingClientRect().height - before[index],
+      ),
+    heightsBefore,
+  );
+  expect(heightGains[0]).toBeGreaterThan(0);
+  for (const gain of heightGains) expect(gain).toBeCloseTo(heightGains[0], 0);
+  const discovery = await page.locator(".discovery-module").boundingBox();
+  const discographies = await page.locator("#discographyCard").boundingBox();
+  expect(discographies.y + discographies.height).toBeCloseTo(
+    discovery.y + discovery.height,
+    0,
+  );
+});
+
 test.describe("touch controls", () => {
   test.use({ hasTouch: true, viewport: { width: 390, height: 844 } });
 
@@ -383,6 +457,136 @@ test("Recovery confirms live Blast, keeps a pending match focused, and reconnect
   ).toBeVisible();
   await daily.getByRole("button", { name: "Stop Daily Mind Radio" }).click();
   await expect(daily.getByText("Sample playlist job cancelled")).toBeVisible();
+});
+
+test("annual routines reconnect to the same match and retain open rankings during refresh", async ({
+  page,
+}) => {
+  await page.setViewportSize({ width: 320, height: 844 });
+  await openCockpit(page);
+  const annual = page.getByRole("region", { name: "New Year's Routines" });
+  const run = annual.getByRole("button", { name: "Run", exact: true });
+  const dryRun = annual.getByLabel("Dry run", { exact: true });
+  const start = "/commands/new-year";
+  await expect(dryRun).toBeChecked();
+  const row = await annual.locator(".panel-strip").evaluate((strip) =>
+    Array.from(strip.children, (element) => {
+      const { top, height } = element.getBoundingClientRect();
+      return Math.round(top + height / 2);
+    }),
+  );
+  expect(new Set(row).size).toBe(1);
+  const requested = postedTo(page, start);
+  const launched = page.waitForResponse(
+    (response) => new URL(response.url()).pathname === start && response.ok(),
+  );
+  await run.click();
+  expect(new URL((await requested).url()).search).toBe("?dry_run=true");
+  const { job_id: jobId } = await (await launched).json();
+  const jobPath = start + "-jobs/" + jobId;
+  const album = annual.getByRole("button", { name: /Soft Relay/ });
+  await expect(dryRun).toBeDisabled();
+  await expect(album).toHaveAttribute("data-request-id", "sample-annual-album");
+  await album.focus();
+  await page.waitForResponse(
+    (response) => new URL(response.url()).pathname === jobPath && response.ok(),
+  );
+  await expect(album).toBeFocused();
+
+  const initialStatus = page.waitForResponse(
+    (response) =>
+      new URL(response.url()).pathname === "/state/summary" && response.ok(),
+  );
+  await page.reload();
+  await expect(album).toHaveAttribute("data-job-id", jobId);
+  await expect(dryRun).toBeDisabled();
+  await expect(page.getByText("4 / 4 sources available")).toBeVisible();
+  await initialStatus;
+
+  let releasePoll;
+  const delayedPoll = new Promise((resolve) => {
+    releasePoll = resolve;
+  });
+  await page.route("**" + jobPath, async (route) => {
+    await delayedPoll;
+    await route.continue();
+  });
+
+  const matched = postedTo(page, jobPath + "/match");
+  await annual
+    .getByRole("button", { name: "No match · drop this entry" })
+    .click();
+  expect((await matched).postDataJSON()).toEqual({
+    request_id: "sample-annual-album",
+    choice: "",
+  });
+  const ranking = annual.locator('details[data-ranking="albums"]');
+  const summary = ranking.locator("summary");
+  const boardRefresh = page.waitForResponse(
+    (response) =>
+      new URL(response.url()).pathname === "/library-mirrors/status" &&
+      response.ok(),
+  );
+  try {
+    await summary.click();
+    await summary.focus();
+    await expect(
+      ranking.getByText(/18 scrobbles · dropped \(no match\)/),
+    ).toBeVisible();
+  } finally {
+    releasePoll();
+  }
+  await boardRefresh;
+  await expect(summary).toBeFocused();
+  await expect(ranking).toHaveAttribute("open", "");
+  await annual.getByText("Top tracks · 2024", { exact: true }).click();
+  await expect(
+    annual.getByRole("link", { name: "Spotify marker" }),
+  ).toHaveAttribute(
+    "href",
+    "https://open.spotify.com/track/sample-track-marker",
+  );
+  expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBe(
+    320,
+  );
+});
+
+test("annual routines require live confirmation and cancel the exact active job", async ({
+  page,
+}) => {
+  await openCockpit(page);
+  const annual = page.getByRole("region", { name: "New Year's Routines" });
+  const run = annual.getByRole("button", { name: "Run", exact: true });
+  const start = "/commands/new-year";
+  const prompt =
+    "Run New Year's routines and apply the planned Spotify changes?";
+  const launches = [];
+  page.on("request", (request) => {
+    if (
+      request.method() === "POST" &&
+      new URL(request.url()).pathname === start
+    ) {
+      launches.push(request.url());
+    }
+  });
+  await annual.getByLabel("Dry run").uncheck();
+  await confirmAction(page, run, prompt, false);
+  expect(launches).toHaveLength(0);
+  const launched = page.waitForResponse(
+    (response) => new URL(response.url()).pathname === start && response.ok(),
+  );
+  await confirmAction(page, run, prompt, true);
+  const response = await launched;
+  expect(new URL(response.url()).search).toBe("?dry_run=false");
+  const { job_id: jobId } = await response.json();
+  const cancelled = postedTo(page, start + "-jobs/" + jobId + "/cancel");
+  await annual.getByRole("button", { name: "Stop annual routines" }).click();
+  await cancelled;
+  await expect(
+    annual.getByText(/cancelled · Sample playlist job cancelled/),
+  ).toBeVisible();
+  await expect(run).toBeEnabled();
+  await expect(annual.getByRole("button", { name: /Soft Relay/ })).toBeHidden();
 });
 
 test("Requeue requires live confirmation and reconnects to the exact pending album", async ({

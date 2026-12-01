@@ -153,10 +153,13 @@ export class PlaylistJob {
       const jobs = await api(this.#jobUrl());
       if (!this.#current(generation) || !jobs.length) return;
       void this.#follow(jobs.at(-1), generation);
-      showToast("Reconnected to playlist routine", "ok");
+      showToast(this.config.reconnected, "ok");
     } catch (error) {
       if (this.#current(generation) && error.status !== 401) {
-        showToast("Could not restore playlist progress", "err");
+        showToast(
+          this.config.restoreError ?? "Could not restore playlist progress",
+          "err",
+        );
       }
     }
   }
@@ -166,7 +169,7 @@ export class PlaylistJob {
     await this.#submit(
       "cancel",
       { method: "POST" },
-      "Could not stop playlist routine",
+      this.config.stopError ?? "Could not stop playlist routine",
     );
   }
 
@@ -274,6 +277,10 @@ export class PlaylistJob {
   }
 
   #notifyFinished(job) {
+    if (this.config.onTerminal) {
+      this.config.onTerminal(job);
+      return;
+    }
     if (job.status === "completed") showToast(this.config.finished, "ok");
     else if (job.status === "cancelled" || job.status === "paused") {
       showToast(job.detail || "Playlist routine stopped", "ok");
@@ -292,6 +299,10 @@ export class PlaylistJob {
     if (active && !this.start.disabled) setBusy(this.start, true, "Running…");
     if (!active && this.start.dataset.busy === "true")
       setBusy(this.start, false);
+    if (this.config.renderProgress) {
+      this.config.renderProgress(this.output, job);
+      return;
+    }
     if (retainMatchingPrompt(this.output, job)) return;
     renderResult(
       this.output,

@@ -8,12 +8,14 @@ from fastapi import APIRouter
 from fastapi import HTTPException
 from fastapi import Request
 
+from spotify_manager.domain.annual_history import YearEntry
 from spotify_manager.interfaces.http.models.analysis import AnalysisJobLog
 from spotify_manager.interfaces.http.models.analysis import AnalysisJobResult
 from spotify_manager.interfaces.http.models.analysis import AnalysisResourceProgress
 from spotify_manager.interfaces.http.models.jobs import BlastJobResult
 from spotify_manager.interfaces.http.models.requeue import RequeueChoiceRequest
 from spotify_manager.interfaces.http.models.requeue import RequeuePendingChoice
+from spotify_manager.interfaces.http.models.track_matching import AlbumMatchOption
 from spotify_manager.interfaces.http.models.track_matching import (
     TrackMatchChoiceRequest,
 )
@@ -29,6 +31,7 @@ ACTIVE = {"running", "waiting"}
 BLAST = "blast-from-the-past"
 BLAST_ARTISTS = "blast-from-the-past-artists"
 DAILY = "daily-mind-radio"
+ANNUAL = "new-year"
 REQUEUE = "flush-requeue-for-a-dream"
 HISTORY = "update-scrobble-history"
 EMPTY_LISTS = frozenset(
@@ -44,7 +47,6 @@ EMPTY_LISTS = frozenset(
         "flush-queue-3",
         "flush-slow-listening",
         "found-art",
-        "new-year",
         "plan-discographies",
         "something-old",
     }
@@ -264,6 +266,79 @@ async def start_daily(dry_run: bool) -> BlastJobResult:
     )
 
 
+def _annual_plan(dropped: bool) -> dict[str, object]:
+    artist = "Vesper Static"
+    album: YearEntry = {"artist": artist, "name": "Soft Relay", "scrobbles": 18}
+    if dropped:
+        album["dropped"] = True
+    else:
+        album["uri"] = "spotify:track:sample-album-marker"
+    return {
+        "year": 2024,
+        "plan": {
+            "tracks": [
+                {
+                    "artist": artist,
+                    "name": "Clear Frequencies",
+                    "scrobbles": 12,
+                    "uri": "spotify:track:sample-track-marker",
+                }
+            ],
+            "albums": [album],
+            "artists": [{"artist": artist, "name": artist, "scrobbles": 24}],
+        },
+    }
+
+
+def _annual_match() -> TrackMatchPendingChoice:
+    return TrackMatchPendingChoice(
+        request_id="sample-annual-album",
+        scrobble="Vesper Static · Soft Relay",
+        kind="album",
+        candidates=[],
+        albums=[
+            AlbumMatchOption(
+                spotify_id="sample-annual-release",
+                album="Soft Relay",
+                artists=["Vesper Static"],
+                release_type="album",
+                release_date="2020",
+                url="https://open.spotify.com/album/sample-annual-release",
+            )
+        ],
+    )
+
+
+@router.post(f"/{ANNUAL}")
+async def start_annual(dry_run: bool) -> BlastJobResult:
+    """Start a sample annual run waiting on an unresolved album.
+
+    Args:
+        dry_run: Whether the cockpit requested a preview.
+
+    Returns:
+        The reconnectable sample annual job.
+    """
+    return _store_playlist(
+        ANNUAL,
+        BlastJobResult(
+            job_id="sample-annual",
+            command="new_year",
+            status="waiting",
+            detail="Reviewing an annual album match",
+            dry_run=dry_run,
+            track_match_pending_choice=_annual_match(),
+            logs=[
+                AnalysisJobLog(
+                    sequence=1,
+                    timestamp="2025-01-01T09:00:00Z",
+                    message="Prepared sample rankings for 2024",
+                )
+            ],
+        ),
+    )
+
+
 def _successor(second: bool = False) -> RequeuePendingChoice:
     return RequeuePendingChoice(
         request_id="sample-choice-2" if second else "sample-choice-1",
@@ -345,7 +420,7 @@ async def active_playlist_jobs(route: str) -> list[BlastJobResult]:
     """
     if route in EMPTY_LISTS:
         return []
-    if route not in {BLAST, BLAST_ARTISTS, DAILY, REQUEUE, HISTORY}:
+    if route not in {BLAST, BLAST_ARTISTS, DAILY, ANNUAL, REQUEUE, HISTORY}:
         raise HTTPException(404, "Unknown sample job family.")
     return [job for job in _jobs.playlists.get(route, []) if job.status in ACTIVE]
 
@@ -427,6 +502,35 @@ async def choose_blast_match(
     job.track_match_pending_choice = None
     job.status = "completed"
     job.detail = "Sample track matching completed"
+    return job
+
+
+@router.post(f"/{ANNUAL}-jobs/{{job_id}}/match")
+async def choose_annual_match(
+    job_id: str, update: TrackMatchChoiceRequest
+) -> BlastJobResult:
+    """Resolve or drop the exact annual album entry on offer.
+
+    Args:
+        job_id: Identity of the sample annual job.
+        update: The observed request and selected album.
+
+    Returns:
+        The completed sample rankings with the chosen outcome.
+
+    Raises:
+        HTTPException: The offered choice has changed or the selection is unknown.
+    """
+    job = await playlist_job(ANNUAL, job_id)
+    choice = job.track_match_pending_choice
+    if choice is None or choice.request_id != update.request_id:
+        raise HTTPException(409, "That sample annual match is no longer active.")
+    if update.choice not in {"", choice.albums[0].spotify_id}:
+        raise HTTPException(422, "Unknown sample annual album.")
+    job.track_match_pending_choice = None
+    job.new_year_result = _annual_plan(dropped=not update.choice)
+    job.status = "completed"
+    job.detail = "Annual sample rankings ready"
     return job
 
 

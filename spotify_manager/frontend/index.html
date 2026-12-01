@@ -156,6 +156,7 @@
       </div>
     </section>
 
+    <div class="cockpit-column">
     <section class="card" id="flushModeCard" aria-labelledby="flushModeTitle">
       <div class="system-card-heading">
         <h2 id="flushModeTitle">Flush Mode</h2>
@@ -175,14 +176,15 @@
       <p class="flush-mode-detail">When active, Found Art, Genre Reveal, The Queue, Queue 2, Queue 3 and Sauvignon cannot start. Existing runs finish normally. New Wine starts with No Discovery; discovery is allowed if recovery cannot fill its 10 tracks.</p>
     </section>
 
-    <section class="card independent-module" id="newYearCard">
-      <h2>New Year's Routines</h2>
+    <section class="card independent-module" id="newYearCard" aria-labelledby="newYearTitle">
+      <h2 id="newYearTitle">New Year's Routines</h2>
       <label class="inline"><input type="checkbox" id="newYearDryRun" checked /> Dry run</label>
       <div class="analysis-actions">
         <button class="primary" data-action="startNewYear">Run</button>
-        <button class="danger cancel" data-action="cancelNewYear" hidden title="Stop annual routines">×</button>
+        <button class="danger cancel" data-action="cancelNewYear" hidden
+          title="Stop annual routines" aria-label="Stop annual routines">×</button>
       </div>
-      <div class="analysis-progress" id="newYearProgress"></div>
+      <div class="analysis-progress" id="newYearProgress" role="region" aria-label="Annual routine progress"></div>
     </section>
 
     <section class="macro-module recovery-module" aria-labelledby="recoveryModuleTitle">
@@ -361,6 +363,9 @@
       </div>
     </section>
 
+    </div>
+
+    <div class="cockpit-column cockpit-column--right">
     <section class="macro-module listening-module" aria-labelledby="listeningModuleTitle">
       <header class="macro-header"><h2 id="listeningModuleTitle">Deep listening</h2></header>
       <div class="macro-grid listening-grid">
@@ -469,6 +474,8 @@
       <div class="analysis-progress" id="discographyProgress"></div>
     </section>
 
+    </div>
+
     <section class="macro-module lookup-module" aria-labelledby="lookupModuleTitle">
       <header class="macro-header"><h2 id="lookupModuleTitle">Library instruments</h2></header>
       <div class="macro-grid lookup-grid">
@@ -549,6 +556,7 @@ import { loadServerFilesStatus, renderSharedStateStatus, setMirrorMode } from "/
 import { esc, isAnalysisActive, renderError, renderResult, setBusy, showToast } from "/cockpit/assets/ui-v1.js";
 import { anniversaryDates, PlaylistJob, retainMatchingPrompt, trackMatchChoice } from "/cockpit/assets/playlist-job-v1.js";
 import { recoveryActions, recoveryJob, resetRecoveryJobs, restoreRecoveryJobs } from "/cockpit/assets/recovery-v1.js";
+import { annualJob, startAnnualRoutines } from "/cockpit/assets/annual-v1.js";
 
 (function () {
   "use strict";
@@ -560,7 +568,6 @@ import { recoveryActions, recoveryJob, resetRecoveryJobs, restoreRecoveryJobs } 
   var queueJob = null;
   var queue2Job = null;
   var queue3Job = null;
-  var newYearJob = null;
   var newWineJob = null;
   var slowListeningJob = null;
   var somethingOldJob = null;
@@ -1245,16 +1252,20 @@ import { recoveryActions, recoveryJob, resetRecoveryJobs, restoreRecoveryJobs } 
     selections: foundArtSelections,
   });
 
+  function managedPlaylistJob(kind) {
+    if (kind === "found") return foundArtJob;
+    if (kind === "newYear") return annualJob;
+    return recoveryJob(kind);
+  }
+
   function matchingJobConfig(kind) {
-    if (kind === "newYear") return { basePath: "/commands/new-year", endpoint: "match" };
     if (kind === "sauvignon") return { basePath: "/commands/fill-sauvignon-from-lastfm", endpoint: "match" };
     if (kind === "somethingOld") return { basePath: "/commands/something-old", endpoint: "match" };
     if (kind === "palace") return { basePath: "/commands/fill-palace-of-memory", endpoint: "match" };
   }
 
   function renderMatchingJob(kind, job) {
-    if (kind === "newYear") renderNewYearJob(job);
-    else if (kind === "sauvignon") renderSauvignonJob(job);
+    if (kind === "sauvignon") renderSauvignonJob(job);
     else if (kind === "somethingOld") renderSomethingOldJob(job);
     else if (kind === "palace") renderPalaceOfMemoryJob(job);
   }
@@ -3489,70 +3500,6 @@ import { recoveryActions, recoveryJob, resetRecoveryJobs, restoreRecoveryJobs } 
     }
   }
 
-  function annualMarkerLink(item) {
-    var uri = String(item.uri || "");
-    if (uri.indexOf("spotify:track:") !== 0) return "";
-    return ' · <a href="https://open.spotify.com/track/' + esc(uri.slice(14)) +
-      '" target="_blank" rel="noopener noreferrer">Spotify marker</a>';
-  }
-
-  function renderNewYearJob(job) {
-    newYearJob = job;
-    var out = document.getElementById("newYearProgress");
-    if (retainMatchingPrompt(out, job)) return;
-    var active = isAnalysisActive(job.status);
-    var start = document.querySelector('[data-action="startNewYear"]');
-    var cancel = document.querySelector('[data-action="cancelNewYear"]');
-    document.getElementById("newYearDryRun").checked = Boolean(job.dry_run);
-    document.getElementById("newYearDryRun").disabled = active;
-    cancel.hidden = !active;
-    cancel.disabled = job.status === "cancelling";
-    if (active && !start.disabled) setBusy(start, true, "Running…");
-    if (!active) setBusy(start, false);
-    var result = job.new_year_result || {};
-    var plan = result.plan || {};
-    var rankings = ["tracks", "albums", "artists"].map(function (kind) {
-      var items = plan[kind] || [];
-      if (!items.length) return "";
-      return '<details><summary>Top ' + esc(kind) + ' · ' + esc(result.year) +
-        '</summary><ol>' + items.map(function (item) {
-          return '<li>' + esc(item.artist) + (kind === "artists" ? "" : ' — ' + esc(item.name)) +
-            ' · ' + esc(item.scrobbles) + ' scrobbles' + (item.dropped === true ? ' · dropped (no match)' : annualMarkerLink(item)) + '</li>';
-        }).join("") + '</ol></details>';
-    }).join("");
-    out.innerHTML = '<div class="analysis-state">' +
-      esc((job.dry_run ? "Dry run · " : "") + job.status + " · " + (job.detail || "Starting")) +
-      '</div>' + rankings + trackMatchChoice("newYear", job) + '<div class="analysis-log" role="log">' +
-      (job.logs || []).map(function (entry) {
-        return '<div class="analysis-log-line">' + esc(entry.message) + '</div>';
-      }).join("") + '</div>';
-    out.classList.add("show");
-  }
-
-  async function pollNewYearJob(id) {
-    try {
-      var job = await api("/commands/new-year-jobs/" + id);
-      renderNewYearJob(job);
-      if (isAnalysisActive(job.status)) {
-        setTimeout(function () { pollNewYearJob(id); }, 1500);
-      } else {
-        loadServerFilesStatus();
-      }
-    } catch (e) {
-      renderError(document.getElementById("newYearProgress"), e);
-      setBusy(document.querySelector('[data-action="startNewYear"]'), false);
-    }
-  }
-
-  async function restoreActiveNewYearJobs() {
-    try {
-      var jobs = await api("/commands/new-year-jobs");
-      if (jobs.length) pollNewYearJob(jobs[jobs.length - 1].job_id);
-    } catch (e) {
-      if (e.status !== 401) showToast("Could not restore annual routine progress", "err");
-    }
-  }
-
   // ---- Actions -----------------------------------------------------------
   async function startAlbumDiscovery(kind, btn) {
     var isQueue2 = kind === "queue2";
@@ -3786,6 +3733,8 @@ import { recoveryActions, recoveryJob, resetRecoveryJobs, restoreRecoveryJobs } 
 
   var actions = {
     ...recoveryActions,
+    startNewYear: startAnnualRoutines,
+    cancelNewYear() { return annualJob.cancel(); },
     async flushModeControl(btn) { return changeFlushControl(btn); },
     async checkFlushMode(btn) { return checkFlushMode(btn); },
     editNewKidsPlan(btn) { editReleasePlan(btn); },
@@ -3906,7 +3855,7 @@ import { recoveryActions, recoveryJob, resetRecoveryJobs, restoreRecoveryJobs } 
 
     async trackMatchChoice(btn) {
       var kind = btn.dataset.kind;
-      var jobPanel = kind === "found" ? foundArtJob : recoveryJob(kind);
+      var jobPanel = managedPlaylistJob(kind);
       if (jobPanel) return jobPanel.choose(btn);
       var config = matchingJobConfig(kind);
       var group = btn.closest(".new-wine-choice");
@@ -3925,7 +3874,7 @@ import { recoveryActions, recoveryJob, resetRecoveryJobs, restoreRecoveryJobs } 
 
     async cancelTrackMatch(btn) {
       var kind = btn.dataset.kind;
-      var jobPanel = kind === "found" ? foundArtJob : recoveryJob(kind);
+      var jobPanel = managedPlaylistJob(kind);
       if (jobPanel) return jobPanel.cancelMatch(btn);
       var config = matchingJobConfig(kind);
       btn.disabled = true;
@@ -4716,33 +4665,6 @@ import { recoveryActions, recoveryJob, resetRecoveryJobs, restoreRecoveryJobs } 
       }
     },
 
-    async startNewYear(btn) {
-      setBusy(btn, true, "Starting…");
-      try {
-        var dry = document.getElementById("newYearDryRun").checked;
-        var job = await api("/commands/new-year?dry_run=" + dry, { method: "POST" });
-        renderNewYearJob(job);
-        pollNewYearJob(job.job_id);
-      } catch (e) {
-        var detail = e.data && e.data.detail;
-        if (e.status === 409 && detail && detail.command === "new_year") {
-          pollNewYearJob(detail.job_id);
-          return;
-        }
-        renderError(document.getElementById("newYearProgress"), e);
-        setBusy(btn, false);
-      }
-    },
-    async cancelNewYear(btn) {
-      if (!newYearJob) return;
-      btn.disabled = true;
-      try {
-        renderNewYearJob(await api("/commands/new-year-jobs/" + newYearJob.job_id + "/cancel", { method: "POST" }));
-      } catch (e) {
-        btn.disabled = false;
-        showToast(e.detail || "Could not stop annual routines", "err");
-      }
-    },
     async startScrobbleHistory(btn) {
       var out = document.getElementById("scrobbleHistoryProgress");
       var mode = document.querySelector('[data-action="mirrorMode"][data-resource="history"].active');
@@ -5060,7 +4982,7 @@ import { recoveryActions, recoveryJob, resetRecoveryJobs, restoreRecoveryJobs } 
     restoreActiveRequeueForADreamJobs();
     restoreActivePalaceOfMemoryJobs();
     restoreActiveScrobbleHistoryJobs();
-    restoreActiveNewYearJobs();
+    annualJob.restore();
   }
 
   bindSession({
@@ -5068,6 +4990,7 @@ import { recoveryActions, recoveryJob, resetRecoveryJobs, restoreRecoveryJobs } 
     onLock() {
       resetRecoveryJobs();
       foundArtJob.reset();
+      annualJob.reset();
     },
     notify: showToast,
   });
