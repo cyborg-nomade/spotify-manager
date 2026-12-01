@@ -1330,7 +1330,25 @@ async def choose_album(job_id: str, update: RequeueChoiceRequest) -> BlastJobRes
         "skip": "No remaining sample albums",
         "cancel": "Sample album review cancelled",
     }[update.choice]
+    if update.choice != "cancel":
+        _present_requeue_sample(job, choice, accepted=update.choice == "accept")
     return job
+
+
+def _present_requeue_sample(
+    job: BlastJobResult, choice: RequeuePendingChoice, *, accepted: bool
+) -> None:
+    job.requeue_action = "advance" if accepted else "drop"
+    job.requeue_artist = choice.artist
+    job.requeue_source_track = choice.source_track
+    job.requeue_source_release = choice.source_release
+    job.playlist_length_before = 8
+    job.playlist_length_after = 8 if accepted else 7
+    if accepted:
+        job.requeue_target_track = "Signals at Dawn"
+        job.requeue_target_release = choice.release_name
+        job.requeue_target_release_type = choice.release_type
+        job.requeue_target_release_date = choice.release_date
 
 
 @router.post(f"/{BLAST}-jobs/{{job_id}}/choice")
