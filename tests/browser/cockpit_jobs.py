@@ -16,6 +16,14 @@ from spotify_manager.interfaces.http.models.discovery import NewKidsChoiceReques
 from spotify_manager.interfaces.http.models.discovery import NewKidsPendingChoice
 from spotify_manager.interfaces.http.models.discovery import NewKidsReleaseOption
 from spotify_manager.interfaces.http.models.discovery import NewKidsTrackResult
+from spotify_manager.interfaces.http.models.discovery import Queue3AnnualImportEntry
+from spotify_manager.interfaces.http.models.discovery import Queue3ChoiceRequest
+from spotify_manager.interfaces.http.models.discovery import (
+    Queue3ComposerPlaylistOption,
+)
+from spotify_manager.interfaces.http.models.discovery import Queue3PendingChoice
+from spotify_manager.interfaces.http.models.discovery import Queue3ReleaseOption
+from spotify_manager.interfaces.http.models.discovery import Queue3TrackResult
 from spotify_manager.interfaces.http.models.jobs import BlastJobResult
 from spotify_manager.interfaces.http.models.recommendations import (
     FoundArtSelectionResult,
@@ -43,6 +51,7 @@ ANNUAL = "new-year"
 FOUND_ART = "found-art"
 NEW_KIDS = "flush-new-kids"
 QUEUE_2 = "flush-queue-2"
+QUEUE_3 = "flush-queue-3"
 REQUEUE = "flush-requeue-for-a-dream"
 HISTORY = "update-scrobble-history"
 EMPTY_LISTS = frozenset(
@@ -53,7 +62,6 @@ EMPTY_LISTS = frozenset(
         "fill-sauvignon-from-lastfm",
         "flush-new-wine",
         "flush-queue",
-        "flush-queue-3",
         "flush-slow-listening",
         "plan-discographies",
         "something-old",
@@ -372,6 +380,127 @@ def _sample_album_decision() -> NewKidsTrackResult:
     )
 
 
+def _queue_3_release_boundary() -> Queue3PendingChoice:
+    return Queue3PendingChoice(
+        kind="release",
+        artist="Vesper Static",
+        current_release=Queue3ReleaseOption(
+            spotify_id="sample-current",
+            name="Soft Relay",
+            release_type="Album",
+            release_date="2024-10-25",
+            total_tracks=8,
+        ),
+        next_release=Queue3ReleaseOption(
+            spotify_id="sample-next",
+            name="Oblique Signals",
+            release_type="EP",
+            release_date="2024-10-31",
+            total_tracks=5,
+        ),
+    )
+
+
+@router.post(f"/{QUEUE_3}", status_code=202)
+async def start_queue_3(dry_run: bool) -> BlastJobResult:
+    """Start a synthetic Queue 3 run at an album boundary.
+
+    Args:
+        dry_run: Whether the cockpit requested a preview.
+
+    Returns:
+        A job with a sample release choice.
+
+    Raises:
+        HTTPException: Flush Mode blocks the run or a job is already active.
+    """
+    if (await flush_status()).active:
+        raise HTTPException(409, "Flush Mode blocks new Queue 3 runs.")
+    return _store_playlist(
+        QUEUE_3,
+        BlastJobResult(
+            job_id="sample-queue-3",
+            command="flush_queue_3",
+            status="waiting",
+            detail="Review the sample release boundary",
+            dry_run=dry_run,
+            processed=1,
+            total=3,
+            queue_3_pending_choice=_queue_3_release_boundary(),
+        ),
+    )
+
+
+@router.post(f"/{QUEUE_3}-jobs/{{job_id}}/choice")
+async def choose_queue_3(job_id: str, update: Queue3ChoiceRequest) -> BlastJobResult:
+    """Handle a sample Queue 3 release or composer-playlist decision.
+
+    Args:
+        job_id: Identifier received at launch.
+        update: The release, playlist, or quit choice.
+
+    Returns:
+        A job with its next decision or final result.
+
+    Raises:
+        HTTPException: The sample job or requested choice is unavailable.
+    """
+    job = await playlist_job(QUEUE_3, job_id)
+    pending = job.queue_3_pending_choice
+    if pending is None:
+        raise HTTPException(409, "Sample Queue 3 job is no longer waiting.")
+    if update.choice == "quit":
+        job.status = "paused"
+        job.detail = "Sample Queue 3 paused"
+        job.queue_3_pending_choice = None
+    elif pending.kind == "release" and update.choice == "advance":
+        job.detail = "Choose a sample composer playlist"
+        job.queue_3_pending_choice = _queue_3_composer_choice()
+    elif any(playlist.spotify_id == update.choice for playlist in pending.playlists):
+        _complete_queue_3(job)
+    else:
+        raise HTTPException(400, "Sample Queue 3 choice is not available.")
+    return job
+
+
+def _queue_3_composer_choice() -> Queue3PendingChoice:
+    return Queue3PendingChoice(
+        kind="composer_playlist",
+        artist="Vesper Static",
+        playlists=[
+            Queue3ComposerPlaylistOption(
+                spotify_id="sample-composer",
+                name="Sample composer works",
+                total_tracks=12,
+            )
+        ],
+    )
+
+
+def _complete_queue_3(job: BlastJobResult) -> None:
+    job.status = "completed"
+    job.detail = "Sample Queue 3 review finished"
+    job.queue_3_pending_choice = None
+    job.processed = 3
+    job.advanced = 2
+    job.queue_3_changed_releases = 1
+    job.queue_3_results = [
+        Queue3TrackResult(
+            artist="Vesper Static",
+            source_track="Clear Frequencies",
+            source_release="Soft Relay",
+            target_release="Oblique Signals",
+            composer_playlist="Sample composer works",
+            action="advanced",
+        )
+    ]
+    job.queue_3_annual_import = [
+        Queue3AnnualImportEntry(
+            artist="Mode Atlas", track="Afterglow", source_year=2024, action="reviewed"
+        )
+    ]
+
+
 @router.post(f"/{BLAST}")
 async def start_blast(
     dry_run: bool, count: int | None = None, max_playlist_length: int | None = None
@@ -607,6 +736,7 @@ async def active_playlist_jobs(route: str) -> list[BlastJobResult]:
         FOUND_ART,
         NEW_KIDS,
         QUEUE_2,
+        QUEUE_3,
         REQUEUE,
         HISTORY,
     }:
@@ -790,4 +920,5 @@ async def cancel_playlist(route: str, job_id: str) -> BlastJobResult:
     job.requeue_pending_choice = None
     job.track_match_pending_choice = None
     job.new_kids_pending_choice = None
+    job.queue_3_pending_choice = None
     return job

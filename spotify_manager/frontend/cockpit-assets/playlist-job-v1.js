@@ -76,6 +76,23 @@ function playlistSummary(job) {
   </div>`;
 }
 
+export function renderProgressState(job, resumed) {
+  const processed = typeof job.processed === "number" ? job.processed : 0;
+  const total =
+    typeof job.total === "number" ? Math.max(job.total, processed) : null;
+  const count = total === null ? processed : `${processed} / ${total}`;
+  const meter =
+    total === null
+      ? '<span class="indeterminate"></span>'
+      : `<span style="width:${total === 0 ? 100 : Math.min(100, Math.round((processed * 100) / total))}%"></span>`;
+  let state = (job.dry_run ? "Dry run · " : "") + (job.detail || job.status);
+  if (resumed) state += " · resumed";
+  const retry = new Date(job.retry_at ?? "");
+  if (!Number.isNaN(retry.getTime()))
+    state += " · retry at " + retry.toLocaleString();
+  return `<div class="analysis-state">${esc(state)} · ${count}</div><div class="meter">${meter}</div>`;
+}
+
 export function renderLog(entries) {
   const rows = entries
     .map((entry) => {
@@ -96,6 +113,30 @@ export function renderLog(entries) {
   const empty =
     '<div class="analysis-log-line"><span></span><span class="analysis-log-message">Waiting for activity…</span></div>';
   return `<div class="analysis-log" role="log" aria-live="polite">${rows || empty}</div>`;
+}
+
+export function renderChoiceProgress(output, html, key) {
+  // Keep the draft and focused control when polling the same decision.
+  const prompt = ".new-wine-choice";
+  const retained =
+    key && output.dataset.jobPrompt === key
+      ? output.querySelector(prompt)
+      : null;
+  const focus = retained?.contains(document.activeElement)
+    ? document.activeElement
+    : null;
+  const options = retained?.querySelector(".plan-catalogue, .new-wine-options");
+  const scroll = options?.scrollTop;
+  renderResult(output, html);
+  output.dataset.jobPrompt = key;
+  if (retained) {
+    output.querySelector(prompt).replaceWith(retained);
+    focus?.focus({ preventScroll: true });
+    if (options) options.scrollTop = scroll;
+  }
+  const log = output.querySelector(".analysis-log");
+  log.scrollTop = log.scrollHeight;
+  return retained !== null;
 }
 
 function actionButton(action) {
@@ -215,6 +256,7 @@ export class PlaylistJob {
     this.output.replaceChildren();
     this.output.classList.remove("show");
     delete this.output.dataset.trackMatchRequest;
+    delete this.output.dataset.jobPrompt;
     this.stop.hidden = true;
     if (this.start.dataset.busy === "true") setBusy(this.start, false);
     if (this.config.lockDryRun) this.dryRun.disabled = false;
@@ -294,6 +336,7 @@ export class PlaylistJob {
 
   #showError(error, message) {
     delete this.output.dataset.trackMatchRequest;
+    delete this.output.dataset.jobPrompt;
     renderError(this.output, error);
     setBusy(this.start, false);
     showToast(message, "err");

@@ -148,8 +148,11 @@ def test_new_year_panel_replaces_queue_3_previous_year_button(
     assert response.text.index('id="serverFilesCard"') < response.text.index(
         'id="newYearCard"'
     )
-    assert '"/commands/import-queue-3-previous-year"' in response.text
-    assert "job.queue_3_annual_only" in response.text
+    paths = web.app.openapi()["paths"]
+    assert "post" in paths["/commands/import-queue-3-previous-year"]
+    script = client.get("/cockpit/assets/queue-3-v1.js")
+    assert script.status_code == 200
+    assert "job.queue_3_annual_only" in script.text
 
 
 def test_blast_and_daily_controls_support_cancellation_and_release_restore(
