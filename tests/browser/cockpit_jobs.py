@@ -42,6 +42,25 @@ from spotify_manager.interfaces.http.models.slow_listening import (
 from spotify_manager.interfaces.http.models.slow_listening import (
     SlowListeningTrackResult,
 )
+from spotify_manager.interfaces.http.models.something_old import (
+    SomethingOldArtistOption,
+)
+from spotify_manager.interfaces.http.models.something_old import (
+    SomethingOldChoiceRequest,
+)
+from spotify_manager.interfaces.http.models.something_old import (
+    SomethingOldPendingChoice,
+)
+from spotify_manager.interfaces.http.models.something_old import (
+    SomethingOldPreviousMode,
+)
+from spotify_manager.interfaces.http.models.something_old import (
+    SomethingOldRankingEntry,
+)
+from spotify_manager.interfaces.http.models.something_old import (
+    SomethingOldReleaseOption,
+)
+from spotify_manager.interfaces.http.models.something_old import SomethingOldTrackResult
 from spotify_manager.interfaces.http.models.track_matching import AlbumMatchOption
 from spotify_manager.interfaces.http.models.track_matching import (
     TrackMatchChoiceRequest,
@@ -72,6 +91,7 @@ NEW_WINE = "flush-new-wine"
 QUEUE_2 = "flush-queue-2"
 QUEUE_3 = "flush-queue-3"
 SLOW_LISTENING = "flush-slow-listening"
+SOMETHING_OLD = "something-old"
 REQUEUE = "flush-requeue-for-a-dream"
 HISTORY = "update-scrobble-history"
 EMPTY_LISTS = frozenset(
@@ -82,7 +102,6 @@ EMPTY_LISTS = frozenset(
         "fill-sauvignon-from-lastfm",
         "flush-queue",
         "plan-discographies",
-        "something-old",
     }
 )
 
@@ -841,6 +860,182 @@ async def choose_slow_listening(
     return job
 
 
+@router.post(f"/{SOMETHING_OLD}", status_code=202)
+async def start_something_old(dry_run: bool) -> BlastJobResult:
+    """Start a synthetic Something Old artist review.
+
+    Args:
+        dry_run: Whether the cockpit requested a preview.
+
+    Returns:
+        A job with a sample Spotify artist choice.
+
+    Raises:
+        HTTPException: A sample Something Old job is already active.
+    """
+    ranking = SomethingOldRankingEntry(
+        artist="Vesper Static", scrobbles=120, average_scrobble_date="2017-05-04"
+    )
+    return _store_playlist(
+        SOMETHING_OLD,
+        BlastJobResult(
+            job_id="sample-something-old",
+            command="something_old",
+            status="waiting",
+            detail="Review the sample artist match",
+            dry_run=dry_run,
+            something_old_ranking=[ranking],
+            something_old_pending_choice=_sample_old_choice("artist"),
+        ),
+    )
+
+
+def _sample_old_choice(
+    kind: Literal["artist", "mode", "album"],
+) -> SomethingOldPendingChoice:
+    choice = SomethingOldPendingChoice(
+        kind=kind,
+        artist="Vesper Static",
+        scrobbles=120,
+        average_scrobble_date="2017-05-04",
+    )
+    if kind == "artist":
+        choice.artist_candidates = [
+            SomethingOldArtistOption(
+                spotify_id="sample-old-artist",
+                name="Vesper Static",
+                popularity=42,
+                followers=15,
+            )
+        ]
+    elif kind == "mode":
+        choice.previous_choice_summary = "Previously chose the album Soft Relay"
+        choice.previous_modes = [
+            SomethingOldPreviousMode(
+                mode="album", count=2, label="Used twice · Soft Relay"
+            )
+        ]
+    else:
+        choice.releases = [
+            SomethingOldReleaseOption(
+                spotify_id="sample-old-album",
+                name="Soft Relay",
+                release_type="Album",
+                release_date="2017-04-21",
+                total_tracks=8,
+                saved=True,
+                plain=True,
+            )
+        ]
+    return choice
+
+
+def _complete_old_sample(job: BlastJobResult, selected: bool = True) -> None:
+    mode = job.something_old_mode
+    sources = {
+        "album": "Album",
+        "lastfm_top_tracks": "Last.fm top tracks",
+        "spotify_top_tracks": "Spotify popular tracks",
+    }
+    job.status = "completed"
+    job.detail = "Sample Something Old review finished"
+    job.something_old_action = "preview" if job.dry_run else "added"
+    job.something_old_pending_choice = None
+    job.track_match_pending_choice = None
+    job.history_scrobbles = 400
+    job.live_scrobbles_added = 4
+    if selected and mode is not None and mode in sources:
+        job.something_old_tracks = [
+            SomethingOldTrackResult(
+                spotify_id="sample-track-1",
+                track="Clear Frequencies",
+                album="Soft Relay",
+                artists=["Vesper Static"],
+                source=sources[mode],
+                lastfm_scrobbles=19 if mode == "lastfm_top_tracks" else None,
+            )
+        ]
+
+
+def _choose_old_mode(job: BlastJobResult, mode: str) -> None:
+    job.something_old_mode = mode
+    if mode == "album":
+        job.detail = "Review the sample studio release"
+        job.something_old_pending_choice = _sample_old_choice("album")
+    elif mode == "lastfm_top_tracks":
+        job.detail = "Review the sample Spotify track match"
+        job.something_old_pending_choice = None
+        job.track_match_pending_choice = _blast_match()
+    else:
+        _complete_old_sample(job)
+
+
+@router.post(f"/{SOMETHING_OLD}-jobs/{{job_id}}/choice")
+async def choose_something_old(
+    job_id: str, update: SomethingOldChoiceRequest
+) -> BlastJobResult:
+    """Apply a sample choice to the current artist, mode, or release prompt.
+
+    Args:
+        job_id: Identifier received at launch.
+        update: The choice offered by the sample job.
+
+    Returns:
+        The next prompt or the terminal state.
+
+    Raises:
+        HTTPException: The sample job or requested choice is unavailable.
+    """
+    job = await playlist_job(SOMETHING_OLD, job_id)
+    pending = job.something_old_pending_choice
+    if not pending or job.status != "waiting":
+        raise HTTPException(409, "Sample Something Old job is no longer waiting.")
+    if update.choice == "quit":
+        job.status = "cancelled"
+        job.detail = "Sample Something Old stopped"
+        job.something_old_pending_choice = None
+    elif pending.kind == "artist" and update.choice == "sample-old-artist":
+        job.detail = "Choose what the sample run should add"
+        job.something_old_pending_choice = _sample_old_choice("mode")
+    elif pending.kind == "mode" and update.choice in {
+        "album",
+        "lastfm_top_tracks",
+        "spotify_top_tracks",
+    }:
+        _choose_old_mode(job, update.choice)
+    elif pending.kind == "album" and update.choice == "sample-old-album":
+        _complete_old_sample(job)
+    else:
+        raise HTTPException(400, "Sample Something Old choice is not available.")
+    return job
+
+
+@router.post(f"/{SOMETHING_OLD}-jobs/{{job_id}}/match")
+async def match_something_old(
+    job_id: str, update: TrackMatchChoiceRequest
+) -> BlastJobResult:
+    """Resolve the current sample Last.fm track against its Spotify match.
+
+    Args:
+        job_id: Identifier received at launch.
+        update: Request identity and selected Spotify match or empty choice.
+
+    Returns:
+        The terminal sample selection.
+
+    Raises:
+        HTTPException: The match request or selected candidate is unavailable.
+    """
+    job = await playlist_job(SOMETHING_OLD, job_id)
+    pending = job.track_match_pending_choice
+    if not pending or pending.request_id != update.request_id:
+        raise HTTPException(409, "That sample Something Old match is no longer active.")
+    if update.choice not in {"", pending.candidates[0].spotify_id}:
+        raise HTTPException(422, "Unknown sample Something Old track.")
+    _complete_old_sample(job, bool(update.choice))
+    return job
+
+
 @router.post(f"/{BLAST}")
 async def start_blast(
     dry_run: bool, count: int | None = None, max_playlist_length: int | None = None
@@ -1079,6 +1274,7 @@ async def active_playlist_jobs(route: str) -> list[BlastJobResult]:
         QUEUE_2,
         QUEUE_3,
         SLOW_LISTENING,
+        SOMETHING_OLD,
         REQUEUE,
         HISTORY,
     }:
@@ -1265,4 +1461,5 @@ async def cancel_playlist(route: str, job_id: str) -> BlastJobResult:
     job.queue_3_pending_choice = None
     job.pending_choice = None
     job.slow_listening_pending_choice = None
+    job.something_old_pending_choice = None
     return job

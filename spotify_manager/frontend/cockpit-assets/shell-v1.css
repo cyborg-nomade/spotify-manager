@@ -134,12 +134,13 @@ a.cockpit-button {
   min-height: 26px;
   min-width: var(--control-half);
   max-width: 100%;
-  padding: 2px 7px;
+  padding: calc(var(--face-inset) + var(--label-padding-block, 2px)) 7px;
   border: 0;
   background: transparent;
   color: var(--text);
   font: 650 var(--control-type) / 1.2 var(--sans);
-  white-space: nowrap;
+  white-space: normal;
+  overflow-wrap: anywhere;
   cursor: pointer;
 }
 

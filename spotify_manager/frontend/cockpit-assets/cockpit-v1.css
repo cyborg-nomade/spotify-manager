@@ -158,17 +158,12 @@
 }
 .new-wine-options {
   display: grid;
+  grid-template-columns: minmax(0, 1fr);
   gap: 7px;
 }
 .new-wine-options button {
-  padding: 5px 7px;
+  --label-padding-block: 5px;
   text-align: left;
-}
-.new-wine-options button,
-.new-wine-controls button,
-.new-kids-plan button {
-  white-space: normal;
-  overflow-wrap: anywhere;
 }
 .new-wine-option-name {
   display: block;
@@ -240,7 +235,6 @@
 .new-kids-plan .plan-release button,
 .new-kids-plan li button {
   width: auto;
-  min-width: 36px;
   margin: 4px 4px 0 0;
 }
 .new-kids-plan .plan-release[hidden] {
@@ -260,17 +254,15 @@
   content: "Add releases below, then arrange their listening order.";
 }
 .new-wine-controls {
-  display: grid;
-  grid-template-columns: 1fr 1fr 1fr;
+  display: flex;
+  flex-wrap: wrap;
   gap: 7px;
   margin-top: 9px;
 }
 .new-wine-controls button {
-  padding: 5px 7px;
+  flex: 0 0 auto;
+  --label-padding-block: 5px;
   font-size: 0.78rem;
-}
-.new-wine-controls.endpoint-controls {
-  grid-template-columns: 1fr 1fr;
 }
 .new-wine-result.drop .blast-action {
   color: var(--red);

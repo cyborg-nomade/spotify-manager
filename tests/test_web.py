@@ -599,13 +599,8 @@ def test_main_page_places_playlist_routines_in_expected_order(
     assert "slowListeningJob.restore();" in response.text
     assert 'id="somethingOldDryRun" checked' in response.text
     assert 'data-action="startSomethingOld"' in response.text
-    assert 'data-action="somethingOldChoice"' in response.text
-    assert '"/commands/something-old-jobs/"' in response.text
-    assert 'data-choice="lastfm_top_tracks"' in response.text
-    assert 'data-choice="spotify_top_tracks"' in response.text
-    assert "job.something_old_ranking" in response.text
-    assert "job.something_old_tracks" in response.text
-    assert "restoreActiveSomethingOldJobs();" in response.text
+    assert 'from "/cockpit/assets/something-old-v1.js"' in response.text
+    assert "somethingOldJob.restore();" in response.text
     assert 'id="sauvignonDryRun" checked' in response.text
     assert 'data-action="startSauvignon"' in response.text
     assert 'data-action="sauvignonChoice"' in response.text
