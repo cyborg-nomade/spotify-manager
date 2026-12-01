@@ -253,8 +253,8 @@
     <section class="macro-module discovery-module" aria-labelledby="discoveryModuleTitle">
       <header class="macro-header"><h2 id="discoveryModuleTitle">Discovery tracks</h2></header>
       <div class="macro-grid discovery-grid">
-    <section class="card" id="foundArtCard">
-      <h2>Found Art</h2>
+    <section class="card" id="foundArtCard" aria-labelledby="foundArtTitle">
+      <h2 id="foundArtTitle">Found Art</h2>
       <div class="blast-control">
         <label for="foundArtCount">Tracks to add</label>
         <input id="foundArtCount" type="number" min="1" step="1" value="20" inputmode="numeric" />
@@ -262,9 +262,9 @@
       <label class="inline"><input type="checkbox" id="foundArtDryRun" checked /> Dry run</label>
       <div class="btns">
         <button class="primary" data-action="startFoundArt">Run</button>
-        <button class="danger cancel" data-action="cancelFoundArt" hidden title="Stop Found Art">×</button>
+        <button class="danger cancel" data-action="cancelFoundArt" hidden title="Stop Found Art" aria-label="Stop Found Art">×</button>
       </div>
-      <div class="analysis-progress" id="foundArtProgress"></div>
+      <div class="analysis-progress" id="foundArtProgress" role="region" aria-label="Found Art progress"></div>
     </section>
 
     <section class="card" id="genreRevealCard">
@@ -554,9 +554,10 @@ import { api, downloadAttachment, hasPassword } from "/cockpit/assets/requests-v
 import { bindSession, checkHealth } from "/cockpit/assets/session-v1.js";
 import { loadServerFilesStatus, renderSharedStateStatus, setMirrorMode } from "/cockpit/assets/signal-board-v1.js";
 import { esc, isAnalysisActive, renderError, renderResult, setBusy, showToast } from "/cockpit/assets/ui-v1.js";
-import { anniversaryDates, PlaylistJob, retainMatchingPrompt, trackMatchChoice } from "/cockpit/assets/playlist-job-v1.js";
+import { retainMatchingPrompt, trackMatchChoice } from "/cockpit/assets/playlist-job-v1.js";
 import { recoveryActions, recoveryJob, resetRecoveryJobs, restoreRecoveryJobs } from "/cockpit/assets/recovery-v1.js";
 import { annualJob, startAnnualRoutines } from "/cockpit/assets/annual-v1.js";
+import { discoveryActions, foundArtJob } from "/cockpit/assets/discovery-v1.js";
 
 (function () {
   "use strict";
@@ -1201,56 +1202,6 @@ import { annualJob, startAnnualRoutines } from "/cockpit/assets/annual-v1.js";
       if (e.status !== 401) showToast("Could not restore analysis progress", "err");
     }
   }
-
-  function describeFoundArt(job) {
-    var dates = anniversaryDates(job);
-    if (!job.week_start) return dates;
-    return dates + '<div class="playlist-dates">' +
-      '<div>Listening week: ' + esc(job.week_start) + '</div>' +
-      '<div>History: ' + esc(job.history_scrobbles || 0) + ' scrobbles across ' +
-        esc(job.history_tracks || 0) + ' tracks · ' +
-        esc(job.live_scrobbles_added || 0) + ' new</div>' +
-      '<div>Candidates: ' + esc(job.candidate_count || 0) + '</div></div>';
-  }
-
-  function foundArtSelections(job) {
-    return (job.found_art_results || []).map(function (item) {
-        var actionClass = String(item.action || "").replace(/\s+/g, "-");
-        var trackScore = typeof item.track_similarity === "number"
-          ? Math.round(item.track_similarity * 100) + "% Spotify match"
-          : "";
-        var supportCount = (item.supporting_seeds || []).length;
-        return '<div class="blast-selection">' +
-          '<div class="blast-selection-title">' + esc(item.artist) + ' · ' + esc(item.track) + '</div>' +
-          '<div class="blast-selection-match">' +
-            esc(item.spotify_match || "No unliked qualifying Spotify match") + '</div>' +
-          '<div class="blast-selection-meta">base #' + esc(item.base_rank) +
-            ' · weekly ' + esc(Number(item.weekly_rank || 0).toFixed(3)) +
-            ' · score ' + esc(Number(item.score || 0).toFixed(3)) +
-            ' · best ' + esc(Math.round(Number(item.best_match || 0) * 100)) + '%' +
-            ' · ' + esc(supportCount) + (supportCount === 1 ? ' seed' : ' seeds') +
-            (trackScore ? ' · ' + esc(trackScore) : '') +
-            ' · <span class="blast-action ' + esc(actionClass) + '">' +
-              esc(item.action) + '</span></div></div>';
-      }).join("");
-  }
-
-  var foundArtJob = new PlaylistJob({
-    kind: "found",
-    path: "/commands/found-art",
-    command: "found_art",
-    matchEndpoint: "match",
-    outputId: "foundArtProgress",
-    startAction: "startFoundArt",
-    stopAction: "cancelFoundArt",
-    dryRunId: "foundArtDryRun",
-    lockDryRun: true,
-    reconnected: "Reconnected to Found Art",
-    startError: "Could not start Found Art",
-    finished: "Found Art finished",
-    describe: describeFoundArt,
-    selections: foundArtSelections,
-  });
 
   function managedPlaylistJob(kind) {
     if (kind === "found") return foundArtJob;
@@ -3733,6 +3684,7 @@ import { annualJob, startAnnualRoutines } from "/cockpit/assets/annual-v1.js";
 
   var actions = {
     ...recoveryActions,
+    ...discoveryActions,
     startNewYear: startAnnualRoutines,
     cancelNewYear() { return annualJob.cancel(); },
     async flushModeControl(btn) { return changeFlushControl(btn); },
@@ -3885,21 +3837,6 @@ import { annualJob, startAnnualRoutines } from "/cockpit/assets/annual-v1.js";
         btn.disabled = false;
         showToast(e.detail || "Could not cancel matching", "err");
       }
-    },
-
-    cancelFoundArt() {
-      return foundArtJob.cancel();
-    },
-
-    startFoundArt() {
-      var input = document.getElementById("foundArtCount");
-      var count = Number(input.value);
-      if (!Number.isInteger(count) || count < 1) {
-        showToast("Enter a positive whole number", "err");
-        input.focus();
-        return;
-      }
-      return foundArtJob.launch(new URLSearchParams({ count, dry_run: foundArtJob.dryRun.checked }));
     },
 
     async startSauvignon(btn) {
@@ -4706,10 +4643,6 @@ import { annualJob, startAnnualRoutines } from "/cockpit/assets/annual-v1.js";
         btn.disabled = false;
         showToast(e.detail || "Could not stop scrobble history update", "err");
       }
-    },
-
-    openGenreReveal() {
-      window.location.assign("/genre-reveal");
     },
 
     async artistStats(btn) {
