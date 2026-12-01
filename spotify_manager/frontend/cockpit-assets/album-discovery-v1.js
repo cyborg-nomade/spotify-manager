@@ -1,5 +1,10 @@
-import { PlaylistJob, renderLog } from "./playlist-job-v1.js";
-import { esc, renderResult } from "./ui-v1.js";
+import {
+  PlaylistJob,
+  renderChoiceProgress,
+  renderLog,
+  renderProgressState,
+} from "./playlist-job-v1.js";
+import { esc } from "./ui-v1.js";
 
 const releaseFilters = ["Single", "Compilation", "Live"];
 const releasePlanSelector = "[data-new-kids-plan]";
@@ -244,57 +249,24 @@ function renderAlbumTransfers(job, title) {
     : "";
 }
 
-function renderAlbumState(job) {
-  const processed = typeof job.processed === "number" ? job.processed : 0;
-  const total =
-    typeof job.total === "number" ? Math.max(job.total, processed) : null;
-  const count = total === null ? processed : `${processed} / ${total}`;
-  const meter =
-    total === null
-      ? '<span class="indeterminate"></span>'
-      : `<span style="width:${total === 0 ? 100 : Math.min(100, Math.round((processed * 100) / total))}%"></span>`;
-  let state = (job.dry_run ? "Dry run · " : "") + (job.detail || job.status);
-  if (job.new_kids_resumed) state += " · resumed";
-  const retry = new Date(job.retry_at ?? "");
-  if (!Number.isNaN(retry.getTime()))
-    state += " · retry at " + retry.toLocaleString();
-  return `<div class="analysis-state">${esc(state)} · ${count}</div><div class="meter">${meter}</div>`;
-}
-
 function renderAlbumProgress(output, job, action, transferTitle) {
   const choice = job.new_kids_pending_choice;
   const key = choice
     ? JSON.stringify([job.job_id, choice.request_id || choice])
     : "";
-  // Keep the draft and focused control when polling the same decision.
-  const retained =
-    key && output.dataset.albumChoice === key
-      ? output.querySelector(".new-wine-choice")
-      : null;
-  const focus = retained?.contains(document.activeElement)
-    ? document.activeElement
-    : null;
-  const catalogue = retained?.querySelector(".plan-catalogue");
-  const scroll = catalogue?.scrollTop;
-  renderResult(
+  const retained = renderChoiceProgress(
     output,
-    renderAlbumState(job) +
+    renderProgressState(job, job.new_kids_resumed) +
       renderAlbumDecisions(job) +
       renderAlbumTransfers(job, transferTitle) +
       renderAlbumChoice(choice, action) +
       renderLog(job.logs || []),
+    key,
   );
-  output.dataset.albumChoice = key;
-  if (retained) {
-    output.querySelector(".new-wine-choice").replaceWith(retained);
-    focus?.focus({ preventScroll: true });
-    if (catalogue) catalogue.scrollTop = scroll;
-  } else {
+  if (!retained) {
     const editor = output.querySelector(releasePlanSelector);
     if (editor) updateReleasePlan(editor);
   }
-  const log = output.querySelector(".analysis-log");
-  log.scrollTop = log.scrollHeight;
 }
 
 function albumJob({ suffix, prefix, route, command, label, choice, transfer }) {
