@@ -459,6 +459,109 @@ test("Recovery confirms live Blast, keeps a pending match focused, and reconnect
   await expect(daily.getByText("Sample playlist job cancelled")).toBeVisible();
 });
 
+test("Found Art validates and restores a dry run, then applies the exact sample match", async ({
+  page,
+}) => {
+  await page.setViewportSize({ width: 390, height: 844 });
+  await openCockpit(page);
+  const foundArt = page.getByRole("region", { name: "Found Art", exact: true });
+  const run = foundArt.getByRole("button", { name: "Run", exact: true });
+  const count = foundArt.getByLabel("Tracks to add");
+  const dryRun = foundArt.getByLabel("Dry run", { exact: true });
+  const start = "/commands/found-art";
+  await expect(count).toHaveValue("20");
+  await expect(dryRun).toBeChecked();
+  await count.fill("0");
+  await run.click();
+  await expect(count).toBeFocused();
+  await expect(page.getByText("Enter a positive whole number")).toBeVisible();
+
+  await count.fill("8");
+  const launched = page.waitForResponse(
+    (response) =>
+      new URL(response.url()).pathname === start && response.status() === 202,
+  );
+  await run.click();
+  const response = await launched;
+  expect(Object.fromEntries(new URL(response.url()).searchParams)).toEqual({
+    count: "8",
+    dry_run: "true",
+  });
+  const { job_id: jobId } = await response.json();
+  const candidate = foundArt.getByRole("button", { name: /Clear Frequencies/ });
+  await expect(candidate).toHaveAttribute("data-job-id", jobId);
+  await expect(dryRun).toBeDisabled();
+  await page.reload();
+  await expect(candidate).toHaveAttribute("data-job-id", jobId);
+  await expect(candidate).toHaveAttribute(
+    "data-request-id",
+    "match-sample-track-1",
+  );
+
+  const matched = postedTo(page, start + "-jobs/" + jobId + "/match");
+  await candidate.click();
+  expect((await matched).postDataJSON()).toEqual({
+    request_id: "match-sample-track-1",
+    choice: "sample-track-1",
+  });
+  await expect(
+    foundArt.getByText("Sample Found Art review finished"),
+  ).toBeVisible();
+  await expect(foundArt.locator(".blast-action")).toHaveText("would add");
+  await expect(foundArt.getByText(/97% Spotify match/)).toBeVisible();
+  await expect(dryRun).toBeEnabled();
+});
+
+test("Found Art confirms live runs and stays cancellable when Flush Mode becomes active", async ({
+  page,
+}) => {
+  await openCockpit(page);
+  const foundArt = page.getByRole("region", { name: "Found Art", exact: true });
+  const run = foundArt.getByRole("button", { name: "Run", exact: true });
+  const stop = foundArt.getByRole("button", { name: "Stop Found Art" });
+  const start = "/commands/found-art";
+  const prompt = "Run Found Art and add tracks to its Spotify playlist?";
+  const launches = [];
+  page.on("request", (request) => {
+    if (
+      request.method() === "POST" &&
+      new URL(request.url()).pathname === start
+    ) {
+      launches.push(request.url());
+    }
+  });
+  await foundArt.getByLabel("Dry run", { exact: true }).uncheck();
+  await confirmAction(page, run, prompt, false);
+  expect(launches).toHaveLength(0);
+  const launched = page.waitForResponse(
+    (response) =>
+      new URL(response.url()).pathname === start && response.status() === 202,
+  );
+  await confirmAction(page, run, prompt, true);
+  const response = await launched;
+  expect(new URL(response.url()).searchParams.get("dry_run")).toBe("false");
+  const { job_id: jobId } = await response.json();
+  await expect(stop).toBeEnabled();
+
+  await page.getByRole("button", { name: "Force on", exact: true }).click();
+  await expect(page.locator("#flushModeState")).toHaveText("Active");
+  await expect(
+    page.getByRole("navigation").getByRole("button", { name: "Genre Reveal" }),
+  ).toBeDisabled();
+  await expect(
+    foundArt.getByRole("button", { name: /Starting|Running/ }),
+  ).toBeDisabled();
+  const cancelled = postedTo(page, start + "-jobs/" + jobId + "/cancel");
+  await stop.click();
+  await cancelled;
+  await expect(
+    foundArt.getByText("Sample playlist job cancelled"),
+  ).toBeVisible();
+  await expect(run).toBeDisabled();
+  await page.getByRole("button", { name: "Force off", exact: true }).click();
+  await expect(run).toBeEnabled();
+});
+
 test("annual routines reconnect to the same match and retain open rankings during refresh", async ({
   page,
 }) => {

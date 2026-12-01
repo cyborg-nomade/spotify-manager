@@ -550,7 +550,7 @@ def test_main_page_places_playlist_routines_in_expected_order(
     assert 'id="foundArtCount"' in response.text
     assert 'value="20"' in response.text
     assert 'data-action="startFoundArt"' in response.text
-    assert 'path: "/commands/found-art"' in response.text
+    assert 'from "/cockpit/assets/discovery-v1.js"' in response.text
     assert "foundArtJob.restore();" in response.text
     assert 'id="releaseCheckDryRun" checked' in response.text
     assert 'data-action="startReleaseCheck"' in response.text

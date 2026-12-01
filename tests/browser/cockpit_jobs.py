@@ -13,6 +13,9 @@ from spotify_manager.interfaces.http.models.analysis import AnalysisJobLog
 from spotify_manager.interfaces.http.models.analysis import AnalysisJobResult
 from spotify_manager.interfaces.http.models.analysis import AnalysisResourceProgress
 from spotify_manager.interfaces.http.models.jobs import BlastJobResult
+from spotify_manager.interfaces.http.models.recommendations import (
+    FoundArtSelectionResult,
+)
 from spotify_manager.interfaces.http.models.requeue import RequeueChoiceRequest
 from spotify_manager.interfaces.http.models.requeue import RequeuePendingChoice
 from spotify_manager.interfaces.http.models.track_matching import AlbumMatchOption
@@ -23,6 +26,7 @@ from spotify_manager.interfaces.http.models.track_matching import TrackMatchOpti
 from spotify_manager.interfaces.http.models.track_matching import (
     TrackMatchPendingChoice,
 )
+from tests.browser.cockpit import flush_status
 
 
 router = APIRouter(prefix="/commands")
@@ -32,6 +36,7 @@ BLAST = "blast-from-the-past"
 BLAST_ARTISTS = "blast-from-the-past-artists"
 DAILY = "daily-mind-radio"
 ANNUAL = "new-year"
+FOUND_ART = "found-art"
 REQUEUE = "flush-requeue-for-a-dream"
 HISTORY = "update-scrobble-history"
 EMPTY_LISTS = frozenset(
@@ -46,7 +51,6 @@ EMPTY_LISTS = frozenset(
         "flush-queue-2",
         "flush-queue-3",
         "flush-slow-listening",
-        "found-art",
         "plan-discographies",
         "something-old",
     }
@@ -190,6 +194,37 @@ def _blast_match(second: bool = False) -> TrackMatchPendingChoice:
                 url=f"https://open.spotify.com/track/{identifier}",
             )
         ],
+    )
+
+
+@router.post(f"/{FOUND_ART}", status_code=202)
+async def start_found_art(count: int, dry_run: bool) -> BlastJobResult:
+    """Start a sample Discovery run with one pending Spotify match.
+
+    Args:
+        count: The requested number of recommendations.
+        dry_run: Whether the cockpit requested a preview.
+
+    Returns:
+        The reconnectable sample Found Art job.
+
+    Raises:
+        HTTPException: Flush Mode blocks new starts.
+    """
+    if (await flush_status()).active:
+        raise HTTPException(409, "Flush Mode blocks new Found Art runs.")
+    return _store_playlist(
+        FOUND_ART,
+        BlastJobResult(
+            job_id="sample-found-art",
+            command="found_art",
+            status="waiting",
+            detail=f"Reviewing {count} sample recommendations",
+            dry_run=dry_run,
+            week_start="2024-10-28",
+            candidate_count=count,
+            track_match_pending_choice=_blast_match(),
+        ),
     )
 
 
@@ -420,7 +455,7 @@ async def active_playlist_jobs(route: str) -> list[BlastJobResult]:
     """
     if route in EMPTY_LISTS:
         return []
-    if route not in {BLAST, BLAST_ARTISTS, DAILY, ANNUAL, REQUEUE, HISTORY}:
+    if route not in {BLAST, BLAST_ARTISTS, DAILY, ANNUAL, FOUND_ART, REQUEUE, HISTORY}:
         raise HTTPException(404, "Unknown sample job family.")
     return [job for job in _jobs.playlists.get(route, []) if job.status in ACTIVE]
 
@@ -532,6 +567,56 @@ async def choose_annual_match(
     job.status = "completed"
     job.detail = "Annual sample rankings ready"
     return job
+
+
+@router.post(f"/{FOUND_ART}-jobs/{{job_id}}/match")
+async def choose_found_art_match(
+    job_id: str, update: TrackMatchChoiceRequest
+) -> BlastJobResult:
+    """Resolve the current Found Art match against the original request.
+
+    Args:
+        job_id: Identity of the sample Found Art job.
+        update: The observed request and selected track, or an empty choice.
+
+    Returns:
+        The completed sample recommendation and playlist result.
+
+    Raises:
+        HTTPException: The submitted request or selection is stale.
+    """
+    job = await playlist_job(FOUND_ART, job_id)
+    choice = job.track_match_pending_choice
+    if choice is None or update.request_id != choice.request_id:
+        raise HTTPException(409, "That sample Found Art match is no longer active.")
+    candidate = choice.candidates[0]
+    if update.choice not in {"", candidate.spotify_id}:
+        raise HTTPException(422, "Unknown sample Found Art track.")
+    job.track_match_pending_choice = None
+    job.status = "completed"
+    job.detail = "Sample Found Art review finished"
+    job.added = int(bool(update.choice))
+    job.playlist_length_before = 7
+    job.playlist_length_after = 7 + job.added
+    job.found_art_results = [_found_art_result(candidate, bool(update.choice))]
+    return job
+
+
+def _found_art_result(
+    candidate: TrackMatchOption, selected: bool
+) -> FoundArtSelectionResult:
+    return FoundArtSelectionResult(
+        artist=candidate.artists[0],
+        track=candidate.track,
+        score=0.82,
+        best_match=0.91,
+        supporting_seeds=["Vesper Static"],
+        base_rank=1,
+        weekly_rank=0.95,
+        spotify_match=candidate.track if selected else None,
+        track_similarity=0.97 if selected else None,
+        action="added" if selected else "no match",
+    )
 
 
 @router.post("/{route}-jobs/{job_id}/cancel")
