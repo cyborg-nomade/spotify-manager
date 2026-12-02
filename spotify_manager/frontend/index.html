@@ -565,13 +565,13 @@ import { somethingOldActions, somethingOldJob } from "/cockpit/assets/something-
 import { requeueActions, requeueJob } from "/cockpit/assets/requeue-v1.js";
 import { palaceActions, palaceJob } from "/cockpit/assets/palace-v1.js";
 import { sauvignonActions, sauvignonJob } from "/cockpit/assets/sauvignon-v1.js";
+import { libraryMirrorActions, resetLibraryMirrorJobs, restoreLibraryMirrorJobs } from "/cockpit/assets/library-mirrors-v1.js";
 import { scrobbleHistoryActions, scrobbleHistoryJob } from "/cockpit/assets/scrobble-history-v1.js";
 
 (function () {
   "use strict";
   var RELEASE_CHECK_STATE_KEY = "spotify-manager-release-check-state-v1";
   var app = document.getElementById("app");
-  var analysisJobs = {};
   var queueJob = null;
   var releaseCheckJob = null;
   var discographyJob = null;
@@ -1094,111 +1094,6 @@ import { scrobbleHistoryActions, scrobbleHistoryJob } from "/cockpit/assets/scro
 
   async function downloadSharedState() {
     await downloadAttachment("/state/export", "spotify-manager-state.json");
-  }
-
-  function renderAnalysisJob(mode, job) {
-    var out = document.getElementById("analysis-" + mode);
-    var starts = document.querySelectorAll('[data-action="analysis"][data-mode="' + mode + '"]');
-    var cancels = document.querySelectorAll('[data-action="cancelAnalysis"][data-mode="' + mode + '"]');
-    var labels = { albums: "Albums", tracks: "Tracks", artists: "Artists" };
-    var rows = ["albums", "tracks", "artists"].filter(function (name) {
-      return job.resources && Object.prototype.hasOwnProperty.call(job.resources, name);
-    }).map(function (name) {
-      var item = (job.resources && job.resources[name]) || { completed: 0, total: null, status: "Queued" };
-      var reportedTotal = typeof item.total === "number" ? item.total : null;
-      var total = reportedTotal == null ? null : Math.max(reportedTotal, item.completed);
-      var complete = item.status === "Complete" || job.status === "completed";
-      var pct = total == null ? null : (total === 0 ? (complete ? 100 : 0) : Math.min(100, Math.round(item.completed * 100 / total)));
-      var count = total == null ? String(item.completed) : (item.completed + " / " + total);
-      var fill = pct == null
-        ? '<span class="indeterminate"></span>'
-        : '<span style="width:' + pct + '%"></span>';
-      return '<div class="resource-progress" title="' + esc(item.status) + '">' +
-        '<div class="name">' + labels[name] + '</div>' +
-        '<div class="meter">' + fill + '</div>' +
-        '<div class="count">' + esc(count) + '</div></div>';
-    }).join("");
-    var state = job.detail || job.status;
-    if (job.retry_at) {
-      var retryDate = new Date(job.retry_at);
-      if (!isNaN(retryDate.getTime())) state += " · retry at " + retryDate.toLocaleString();
-    }
-    if (job.run_id) state += " · run " + job.run_id;
-    var logRows = (job.logs || []).map(function (entry) {
-      var timestamp = new Date(entry.timestamp);
-      var time = isNaN(timestamp.getTime())
-        ? ""
-        : timestamp.toLocaleTimeString([], { hour: "2-digit", minute: "2-digit", second: "2-digit" });
-      return '<div class="analysis-log-line" data-sequence="' + esc(entry.sequence) + '">' +
-        '<span class="analysis-log-time">' + esc(time) + '</span>' +
-        '<span class="analysis-log-message">' + esc(entry.message) + '</span></div>';
-    }).join("");
-    if (!logRows) {
-      logRows = '<div class="analysis-log-line"><span class="analysis-log-time"></span>' +
-        '<span class="analysis-log-message">Waiting for activity…</span></div>';
-    }
-    out.innerHTML = '<div class="analysis-state">' + esc(state) + '</div>' + rows +
-      '<div class="analysis-log" role="log" aria-live="polite">' + logRows + '</div>';
-    var log = out.querySelector(".analysis-log");
-    if (log) log.scrollTop = log.scrollHeight;
-    out.classList.add("show");
-    var active = isAnalysisActive(job.status);
-    if (mode.indexOf("mirror-") === 0) {
-      var mirrorResource = job.mirror_resource || mode.replace("mirror-", "");
-      setMirrorMode(mirrorResource, job.full_rebuild ? "full" : "incremental");
-      document.querySelectorAll(
-        '[data-action="mirrorMode"][data-resource="' + mirrorResource + '"]'
-      ).forEach(function (item) {
-        item.disabled = active;
-      });
-    }
-    cancels.forEach(function (cancel) {
-      cancel.hidden = !active;
-      cancel.disabled = job.status === "cancelling";
-    });
-    starts.forEach(function (start) {
-      if (active && !start.disabled) setBusy(start, true, "Running…");
-      if (!active) setBusy(start, false);
-    });
-  }
-
-  async function pollAnalysis(mode, jobId) {
-    try {
-      var job = await api("/commands/library-analysis-jobs/" + jobId);
-      analysisJobs[mode] = job;
-      renderAnalysisJob(mode, job);
-      if (isAnalysisActive(job.status)) {
-        setTimeout(function () { pollAnalysis(mode, jobId); }, 1500);
-      } else if (job.status === "completed") {
-        showToast("Analysis finished", "ok");
-        if (mode.indexOf("mirror-") === 0) loadServerFilesStatus();
-      } else if (job.status !== "cancelled" && job.status !== "paused") {
-        showToast("Analysis " + job.status, "err");
-      }
-    } catch (e) {
-      var out = document.getElementById("analysis-" + mode);
-      renderError(out, e);
-      document.querySelectorAll('[data-action="analysis"][data-mode="' + mode + '"]').forEach(function (start) {
-        setBusy(start, false);
-      });
-      showToast("Could not read analysis progress", "err");
-    }
-  }
-
-  async function restoreActiveAnalysisJobs() {
-    try {
-      var jobs = await api("/commands/library-analysis-jobs");
-      jobs.forEach(function (job) {
-        var mode = job.mirror_resource ? "mirror-" + job.mirror_resource : null;
-        if (!mode) return;
-        analysisJobs[mode] = job;
-        renderAnalysisJob(mode, job);
-        pollAnalysis(mode, job.job_id);
-      });
-      if (jobs.length) showToast("Reconnected to running analysis", "ok");
-    } catch (e) {
-      if (e.status !== 401) showToast("Could not restore analysis progress", "err");
-    }
   }
 
   function managedPlaylistJob(kind) {
@@ -1904,6 +1799,7 @@ import { scrobbleHistoryActions, scrobbleHistoryJob } from "/cockpit/assets/scro
     ...palaceActions,
     ...sauvignonActions,
     ...scrobbleHistoryActions,
+    ...libraryMirrorActions,
     startNewYear: startAnnualRoutines,
     cancelNewYear() { return annualJob.cancel(); },
     async flushModeControl(btn) { return changeFlushControl(btn); },
@@ -2466,58 +2362,6 @@ import { scrobbleHistoryActions, scrobbleHistoryJob } from "/cockpit/assets/scro
       setBusy(btn, false);
     },
 
-    async analysis(btn) {
-      var mode = btn.dataset.mode;
-      var resource = btn.dataset.resource;
-      var out = document.getElementById("analysis-" + mode);
-      setBusy(btn, true, "Starting…");
-      try {
-        var endpoint = resource
-          ? "/commands/refresh-library-mirrors/" + resource
-          : "/commands/analyse-library-" + mode;
-        if (resource) {
-          var mirrorMode = document.querySelector(
-            '[data-action="mirrorMode"][data-resource="' + resource + '"].active'
-          );
-          if (mirrorMode && mirrorMode.dataset.mirrorMode === "full") {
-            endpoint += "?full_rebuild=true";
-          }
-        }
-        var job = await api(endpoint, { method: "POST" });
-        analysisJobs[mode] = job;
-        renderAnalysisJob(mode, job);
-        pollAnalysis(mode, job.job_id);
-      } catch (e) {
-        var activeJobId = e.status === 409 && e.data && e.data.detail && e.data.detail.job_id;
-        if (activeJobId) {
-          await pollAnalysis(mode, activeJobId);
-          showToast("Reconnected to running analysis", "ok");
-          return;
-        }
-        renderError(out, e);
-        setBusy(btn, false);
-        showToast("Could not start analysis", "err");
-      }
-    },
-
-    async cancelAnalysis(btn) {
-      var mode = btn.dataset.mode;
-      var job = analysisJobs[mode];
-      if (!job || !job.job_id) return;
-      btn.disabled = true;
-      try {
-        var updated = await api(
-          "/commands/library-analysis-jobs/" + job.job_id + "/cancel",
-          { method: "POST" }
-        );
-        analysisJobs[mode] = updated;
-        renderAnalysisJob(mode, updated);
-      } catch (e) {
-        btn.disabled = false;
-        showToast(e.detail || "Could not cancel analysis", "err");
-      }
-    },
-
     async cmd(btn) {
       var cmd = btn.dataset.cmd;
       var method = btn.dataset.method || "POST";
@@ -2583,7 +2427,7 @@ import { scrobbleHistoryActions, scrobbleHistoryJob } from "/cockpit/assets/scro
       showToast(e.detail || "Could not reconcile new-release progress", "err");
     }
     if (!hasPassword()) return;
-    restoreActiveAnalysisJobs();
+    restoreLibraryMirrorJobs();
     restoreRecoveryJobs();
     foundArtJob.restore();
     sauvignonJob.restore();
@@ -2617,6 +2461,7 @@ import { scrobbleHistoryActions, scrobbleHistoryJob } from "/cockpit/assets/scro
       palaceJob.reset();
       sauvignonJob.reset();
       scrobbleHistoryJob.reset();
+      resetLibraryMirrorJobs();
       annualJob.reset();
     },
     notify: showToast,

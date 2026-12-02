@@ -146,13 +146,14 @@ export function renderChoiceProgress(output, html, key) {
   return retained !== null;
 }
 
-function actionButton(action) {
-  return document.querySelector(`[data-action="${action}"]`);
+function actionButton(scope, action) {
+  return scope.querySelector(`[data-action="${action}"]`);
 }
 
 function conflictJobId(error, command) {
   const detail = error.data?.detail;
-  return error.status === 409 && detail?.command === command
+  if (error.status !== 409 || !detail?.job_id) return null;
+  return command === undefined || detail.command === command
     ? detail.job_id
     : null;
 }
@@ -166,13 +167,14 @@ export class PlaylistJob {
 
   constructor(config) {
     this.config = config;
-    this.start = actionButton(config.startAction);
+    const scope = config.scope ?? document;
+    this.start = actionButton(scope, config.startAction);
     this.#startButtons = [this.start];
     if (config.secondaryStartAction) {
-      const secondary = actionButton(config.secondaryStartAction);
+      const secondary = actionButton(scope, config.secondaryStartAction);
       if (secondary) this.#startButtons.push(secondary);
     }
-    this.stop = actionButton(config.stopAction);
+    this.stop = actionButton(scope, config.stopAction);
     this.output = document.getElementById(config.outputId);
     this.dryRun = config.dryRunId
       ? document.getElementById(config.dryRunId)
@@ -192,9 +194,9 @@ export class PlaylistJob {
     this.#submission = null;
     this.#setStartBusy(true, label);
     try {
-      const job = await api(`${this.config.path}?${parameters}`, {
-        method: "POST",
-      });
+      const query = parameters.toString();
+      const path = query ? `${this.config.path}?${query}` : this.config.path;
+      const job = await api(path, { method: "POST" });
       if (this.#current(generation)) await this.#follow(job, generation);
     } catch (error) {
       if (!this.#current(generation)) return;
@@ -206,6 +208,17 @@ export class PlaylistJob {
       }
       this.#showError(error, errorMessage);
     }
+  }
+
+  attach(job) {
+    if (
+      this.start.dataset.busy === "true" ||
+      this.#job?.job_id === job.job_id ||
+      !hasPassword()
+    )
+      return false;
+    void this.#follow(job, this.#interrupt());
+    return true;
   }
 
   async restore() {
@@ -287,7 +300,7 @@ export class PlaylistJob {
   }
 
   #jobUrl(id) {
-    const base = this.config.path + "-jobs";
+    const base = this.config.jobsPath ?? this.config.path + "-jobs";
     return id ? `${base}/${encodeURIComponent(id)}` : base;
   }
 

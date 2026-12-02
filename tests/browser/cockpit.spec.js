@@ -331,6 +331,77 @@ test("a Full mirror sync reconnects after reload and can be stopped", async ({
   await expect(full).toBeEnabled();
 });
 
+test("mirror rows reconnect to independent syncs and only stop the selected one", async ({
+  page,
+}) => {
+  const jobs = "/commands/library-analysis-jobs";
+  const refresh = "/commands/refresh-library-mirrors";
+  const initial = page.waitForResponse(
+    (response) => new URL(response.url()).pathname === jobs && response.ok(),
+  );
+  await openCockpit(page);
+  await initial;
+  const albums = page.locator('[data-mirror-resource="albums"]');
+  const tracks = page.locator('[data-mirror-resource="tracks"]');
+  const artists = page.locator('[data-mirror-resource="artists"]');
+  const albumsLaunched = postedTo(page, refresh + "/albums");
+  await albums.getByRole("button", { name: "Sync", exact: true }).click();
+  const albumsRequest = await albumsLaunched;
+  expect(new URL(albumsRequest.url()).search).toBe("");
+  const { job_id: albumJob } = await (await albumsRequest.response()).json();
+  await expect(albums.getByText("84 / 120")).toBeVisible();
+
+  const tracksJob = await page.request.post(
+    refresh + "/tracks?full_rebuild=true",
+    credentials,
+  );
+  expect(tracksJob.ok()).toBe(true);
+  const { job_id: trackJob } = await tracksJob.json();
+  const conflict = page.waitForResponse(
+    (response) =>
+      new URL(response.url()).pathname === refresh + "/tracks" &&
+      response.status() === 409,
+  );
+  await tracks.getByRole("button", { name: "Sync", exact: true }).click();
+  await conflict;
+  await expect(tracks.getByRole("button", { name: "Full" })).toHaveAttribute(
+    "aria-pressed",
+    "true",
+  );
+  await expect(tracks.getByText("84 / 120")).toBeVisible();
+
+  await page.reload();
+  await expect(albums.getByRole("button", { name: "Recent" })).toHaveAttribute(
+    "aria-pressed",
+    "true",
+  );
+  await expect(albums.getByRole("button", { name: "Recent" })).toBeDisabled();
+  await expect(tracks.getByRole("button", { name: "Full" })).toHaveAttribute(
+    "aria-pressed",
+    "true",
+  );
+  await expect(tracks.getByRole("button", { name: "Full" })).toBeDisabled();
+  await expect(
+    artists.getByRole("button", { name: "Sync", exact: true }),
+  ).toBeEnabled();
+
+  const stoppedTracks = postedTo(page, `${jobs}/${trackJob}/cancel`);
+  await tracks.getByTitle("Stop refresh", { exact: true }).click();
+  await stoppedTracks;
+  await expect(
+    tracks.getByText("Sample library refresh cancelled"),
+  ).toBeVisible();
+  await expect(tracks.getByRole("button", { name: "Full" })).toBeEnabled();
+  await expect(albums.getByRole("button", { name: "Recent" })).toBeDisabled();
+
+  const stoppedAlbums = postedTo(page, `${jobs}/${albumJob}/cancel`);
+  await albums.getByTitle("Stop refresh", { exact: true }).click();
+  await stoppedAlbums;
+  await expect(
+    albums.getByText("Sample library refresh cancelled"),
+  ).toBeVisible();
+});
+
 test("the Last.fm row refreshes, downloads a history attachment, and opens Explorer", async ({
   page,
 }) => {

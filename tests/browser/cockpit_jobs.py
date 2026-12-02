@@ -164,7 +164,13 @@ async def start_mirror(
     """
     for previous in _jobs.mirrors.values():
         if previous.mirror_resource == resource and previous.status in ACTIVE:
-            raise _job_conflict(previous.job_id, previous.command)
+            raise HTTPException(
+                409,
+                {
+                    "message": "an analysis of this type is already running",
+                    "job_id": previous.job_id,
+                },
+            )
     job_id = f"sample-mirror-{resource}-{len(_jobs.mirrors) + 1}"
     job = AnalysisJobResult(
         job_id=job_id,
