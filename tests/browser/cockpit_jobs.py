@@ -28,6 +28,11 @@ from spotify_manager.interfaces.http.models.discovery import Queue3TrackResult
 from spotify_manager.interfaces.http.models.jobs import BlastJobResult
 from spotify_manager.interfaces.http.models.palace import PalaceAlbumRefreshResult
 from spotify_manager.interfaces.http.models.palace import PalaceAlbumSelectionResult
+from spotify_manager.interfaces.http.models.queue import QueueArtistOption
+from spotify_manager.interfaces.http.models.queue import QueueChoiceRequest
+from spotify_manager.interfaces.http.models.queue import QueueFillResultEntry
+from spotify_manager.interfaces.http.models.queue import QueueFlushResultEntry
+from spotify_manager.interfaces.http.models.queue import QueuePendingChoice
 from spotify_manager.interfaces.http.models.recommendations import (
     FoundArtSelectionResult,
 )
@@ -101,6 +106,8 @@ ANNUAL = "new-year"
 FOUND_ART = "found-art"
 NEW_KIDS = "flush-new-kids"
 NEW_WINE = "flush-new-wine"
+QUEUE_FILL = "fill-queue-from-lastfm"
+QUEUE_FLUSH = "flush-queue"
 QUEUE_2 = "flush-queue-2"
 QUEUE_3 = "flush-queue-3"
 SLOW_LISTENING = "flush-slow-listening"
@@ -112,8 +119,6 @@ HISTORY = "update-scrobble-history"
 EMPTY_LISTS = frozenset(
     {
         "check-new-releases",
-        "fill-queue-from-lastfm",
-        "flush-queue",
         "plan-discographies",
     }
 )
@@ -1544,6 +1549,165 @@ async def start_history(
     )
 
 
+def _store_queue_job(route: str, job: BlastJobResult) -> BlastJobResult:
+    other_route = QUEUE_FLUSH if route == QUEUE_FILL else QUEUE_FILL
+    for existing in _jobs.playlists.get(other_route, []):
+        if existing.status in ACTIVE:
+            raise _job_conflict(existing.job_id, existing.command)
+    return _store_playlist(route, job)
+
+
+@router.post(f"/{QUEUE_FILL}")
+async def start_queue_fill(
+    dry_run: bool = True,
+    count: int | None = None,
+    max_playlist_length: int | None = None,
+) -> BlastJobResult:
+    """Create a sample recommendation awaiting a Spotify artist.
+
+    Args:
+        dry_run: Whether to preview the fill.
+        count: Requested number of artists in Count mode.
+        max_playlist_length: Target playlist length in Cap mode.
+
+    Returns:
+        The pending sample job with the submitted fill target.
+
+    Raises:
+        HTTPException: Flush Mode or an active Queue job blocks the launch.
+    """
+    if (await flush_status()).active:
+        raise HTTPException(409, "Flush Mode blocks sample Queue starts.")
+    artist = QueueArtistOption(
+        spotify_id="sample-queue-artist", name="Vesper Static", exact_name=True
+    )
+    return _store_queue_job(
+        QUEUE_FILL,
+        BlastJobResult(
+            job_id="sample-queue-fill",
+            command="fill_queue_from_lastfm",
+            status="waiting",
+            detail="Reviewing sample Queue recommendations",
+            dry_run=dry_run,
+            requested_count=count,
+            queue_max_playlist_length=max_playlist_length,
+            week_start="2024-10-28",
+            history_scrobbles=42,
+            queue_history_artists=8,
+            queue_seed_count=3,
+            candidate_count=1,
+            queue_pending_choice=QueuePendingChoice(
+                artist=artist.name,
+                base_rank=1,
+                score=0.82,
+                supporting_seeds=["Soft Relay"],
+                candidates=[artist],
+            ),
+        ),
+    )
+
+
+@router.post(f"/{QUEUE_FLUSH}")
+async def start_queue_flush(dry_run: bool = True) -> BlastJobResult:
+    """Preview a sample Queue transition or leave a live run ready to stop.
+
+    Args:
+        dry_run: Whether to return a completed preview.
+
+    Returns:
+        A completed sample preview or a running sample flush.
+
+    Raises:
+        HTTPException: Flush Mode or an active Queue job blocks the launch.
+    """
+    if (await flush_status()).active:
+        raise HTTPException(409, "Flush Mode blocks sample Queue starts.")
+    job = BlastJobResult(
+        job_id="sample-queue-flush",
+        command="flush_queue",
+        status="running",
+        detail="Advancing the sample Queue",
+        dry_run=dry_run,
+        processed=0,
+        total=1,
+        playlist_length_before=8,
+        playlist_length_after=8,
+    )
+    if dry_run:
+        job.status = "completed"
+        job.detail = "Sample Queue flush preview finished"
+        job.processed = 1
+        job.queue_flush_results = [_sample_queue_transition()]
+    return _store_queue_job(QUEUE_FLUSH, job)
+
+
+def _sample_queue_transition() -> QueueFlushResultEntry:
+    return QueueFlushResultEntry(
+        artist="Vesper Static",
+        source_track="Clear Frequencies",
+        action="would advance",
+        top_tracks=10,
+        top_liked_tracks=3,
+        total_liked_tracks=5,
+        target_track="After the Signal",
+        target_release="Soft Relay",
+    )
+
+
+@router.post(f"/{QUEUE_FILL}-jobs/{{job_id}}/choice")
+async def choose_queue_artist(
+    job_id: str, update: QueueChoiceRequest
+) -> BlastJobResult:
+    """Accept an artist search, mapping, skip, or quit for the active job.
+
+    Args:
+        job_id: Identifier of the active sample fill.
+        update: The original Queue choice payload.
+
+    Returns:
+        The pending choice or the final sample result.
+
+    Raises:
+        HTTPException: The choice is stale or outside the fixture.
+    """
+    job = await playlist_job(QUEUE_FILL, job_id)
+    if job.queue_pending_choice is None:
+        raise HTTPException(409, "That sample artist mapping is no longer active.")
+    if update.choice.startswith("search:"):
+        job.detail = "Found the same sample Spotify artist"
+        return job
+    if update.choice not in {"skip", "quit", "sample-queue-artist"}:
+        raise HTTPException(422, "Unknown sample Queue decision.")
+    _finish_queue_choice(job, update.choice)
+    return job
+
+
+def _finish_queue_choice(job: BlastJobResult, decision: str) -> None:
+    job.queue_pending_choice = None
+    job.status = "paused" if decision == "quit" else "completed"
+    job.detail = (
+        "Sample Queue fill paused"
+        if decision == "quit"
+        else "Sample Queue fill finished"
+    )
+    if decision != "sample-queue-artist":
+        return
+    job.added = 1
+    job.playlist_length_before = 8
+    job.playlist_length_after = 9
+    job.queue_fill_results = [
+        QueueFillResultEntry(
+            lastfm_artist="Vesper Static",
+            spotify_artist="Vesper Static",
+            track="Clear Frequencies",
+            score=0.82,
+            best_match=0.94,
+            supporting_seeds=["Soft Relay"],
+            action="would add" if job.dry_run else "added",
+        )
+    ]
+
+
 @router.get("/{route}-jobs")
 async def active_playlist_jobs(route: str) -> list[BlastJobResult]:
     """Return fixture activity for a known cockpit job family.
@@ -1567,6 +1731,8 @@ async def active_playlist_jobs(route: str) -> list[BlastJobResult]:
         FOUND_ART,
         NEW_KIDS,
         NEW_WINE,
+        QUEUE_FILL,
+        QUEUE_FLUSH,
         QUEUE_2,
         QUEUE_3,
         SLOW_LISTENING,
@@ -1774,6 +1940,7 @@ async def cancel_playlist(route: str, job_id: str) -> BlastJobResult:
     job.requeue_pending_choice = None
     job.track_match_pending_choice = None
     job.new_kids_pending_choice = None
+    job.queue_pending_choice = None
     job.queue_3_pending_choice = None
     job.pending_choice = None
     job.slow_listening_pending_choice = None

@@ -577,12 +577,8 @@ def test_main_page_places_playlist_routines_in_expected_order(
     assert 'id="queueMaximum"' in response.text
     assert 'data-action="startQueueFill"' in response.text
     assert 'data-action="startQueueFlush"' in response.text
-    assert 'data-action="queueArtistChoice"' in response.text
-    assert 'data-action="queueArtistSearch"' in response.text
-    assert '"/commands/fill-queue-from-lastfm?"' in response.text
-    assert '"/commands/flush-queue?"' in response.text
-    assert "job.queue_pending_choice" in response.text
-    assert "restoreActiveQueueJobs();" in response.text
+    assert 'from "/cockpit/assets/queue-v1.js"' in response.text
+    assert "queueJob.restore();" in response.text
     assert 'id="queue2DryRun" checked' in response.text
     assert 'data-action="startQueue2"' in response.text
     assert "queue2Job.restore();" in response.text

@@ -187,7 +187,12 @@ export class PlaylistJob {
 
   async launch(
     parameters,
-    { label = "Starting…", errorMessage = this.config.startError } = {},
+    {
+      label = "Starting…",
+      errorMessage = this.config.startError,
+      command = this.config.command,
+      reconnected = this.config.reconnected,
+    } = {},
   ) {
     if (this.start.dataset.busy === "true") return;
     const generation = this.#interrupt();
@@ -195,15 +200,17 @@ export class PlaylistJob {
     this.#setStartBusy(true, label);
     try {
       const query = parameters.toString();
-      const path = query ? `${this.config.path}?${query}` : this.config.path;
-      const job = await api(path, { method: "POST" });
+      const path = this.#commandPath(command);
+      const job = await api(query ? `${path}?${query}` : path, {
+        method: "POST",
+      });
       if (this.#current(generation)) await this.#follow(job, generation);
     } catch (error) {
       if (!this.#current(generation)) return;
-      const id = conflictJobId(error, this.config.command);
+      const id = conflictJobId(error, command);
       if (id) {
-        if (await this.#poll(id, generation))
-          showToast(this.config.reconnected, "ok");
+        if (await this.#poll(id, generation, command))
+          showToast(reconnected, "ok");
         return;
       }
       this.#showError(error, errorMessage);
@@ -225,7 +232,10 @@ export class PlaylistJob {
     if (this.start.dataset.busy === "true") return;
     const generation = this.#interrupt();
     try {
-      const jobs = await api(this.#jobUrl());
+      const paths = [this.#jobUrl()];
+      for (const command of Object.keys(this.config.commandPaths ?? {}))
+        paths.push(this.#jobUrl(undefined, command));
+      const jobs = (await Promise.all(paths.map((path) => api(path)))).flat();
       if (!this.#current(generation) || !jobs.length) return;
       void this.#follow(jobs.at(-1), generation);
       showToast(this.config.reconnected, "ok");
@@ -299,8 +309,12 @@ export class PlaylistJob {
     );
   }
 
-  #jobUrl(id) {
-    const base = this.config.jobsPath ?? this.config.path + "-jobs";
+  #commandPath(command) {
+    return this.config.commandPaths?.[command] ?? this.config.path;
+  }
+
+  #jobUrl(id, command) {
+    const base = this.config.jobsPath ?? this.#commandPath(command) + "-jobs";
     return id ? `${base}/${encodeURIComponent(id)}` : base;
   }
 
@@ -324,17 +338,20 @@ export class PlaylistJob {
 
   #follow(job, generation) {
     this.#present(job);
-    return this.#poll(job.job_id, generation);
+    return this.#poll(job.job_id, generation, job.command);
   }
 
-  async #poll(id, generation) {
+  async #poll(id, generation, command) {
     if (!this.#current(generation)) return false;
     try {
-      const job = await api(this.#jobUrl(id));
+      const job = await api(this.#jobUrl(id, command));
       if (!this.#current(generation)) return false;
       this.#present(job);
       if (isAnalysisActive(job.status)) {
-        this.#timer = setTimeout(() => this.#poll(id, generation), pollDelay);
+        this.#timer = setTimeout(
+          () => this.#poll(id, generation, command),
+          pollDelay,
+        );
       } else {
         this.#notifyFinished(job);
       }
@@ -351,7 +368,7 @@ export class PlaylistJob {
 
   async #submit(endpoint, options, failure) {
     if (this.#submission !== null) return;
-    const id = this.#job.job_id;
+    const { job_id: id, command } = this.#job;
     const generation = this.#interrupt();
     this.#submission = generation;
     const controls = [
@@ -362,15 +379,29 @@ export class PlaylistJob {
     ].filter((control) => !control.disabled);
     for (const control of controls) control.disabled = true;
     try {
-      const job = await api(`${this.#jobUrl(id)}/${endpoint}`, options);
+      const job = await api(
+        `${this.#jobUrl(id, command)}/${endpoint}`,
+        options,
+      );
       if (this.#current(generation)) await this.#follow(job, generation);
     } catch (error) {
       if (!this.#current(generation)) return;
       for (const control of controls) control.disabled = false;
       showToast(error.detail || failure, "err");
-      this.#timer = setTimeout(() => this.#poll(id, generation), pollDelay);
+      this.#timer = setTimeout(
+        () => this.#poll(id, generation, command),
+        pollDelay,
+      );
     } finally {
-      if (this.#submission === generation) this.#submission = null;
+      if (this.#submission === generation) {
+        this.#submission = null;
+        if (this.#current(generation) && this.#job?.status === "waiting") {
+          for (const control of controls) {
+            if (control !== this.stop && this.output.contains(control))
+              control.disabled = false;
+          }
+        }
+      }
     }
   }
 
