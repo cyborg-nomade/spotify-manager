@@ -185,6 +185,20 @@ def test_cockpit_exposes_shared_state_controls(client: TestClient) -> None:
     assert "resetSharedStateEditor();" in response.text
 
 
+def test_cockpit_loads_the_flush_mode_panel(client: TestClient) -> None:
+    """Keep the policy controls and dedicated asset available through the shell.
+
+    Args:
+        client: The configured web test client.
+    """
+    response = client.get("/")
+
+    assert 'id="flushModeCard"' in response.text
+    assert 'from "/cockpit/assets/flush-mode-v1.js"' in response.text
+    assert "startFlushMode();" in response.text
+    assert "resetFlushMode();" in response.text
+
+
 def test_discography_card_can_map_a_random_memory_lane_artist(
     client: TestClient,
 ) -> None:
