@@ -181,10 +181,8 @@ def test_cockpit_exposes_shared_state_controls(client: TestClient) -> None:
     assert 'data-action="saveSharedState"' in response.text
     assert 'data-action="stateEditorMode"' in response.text
     assert 'id="stateGuidedEditor"' in response.text
-    assert "switchSharedStateNamespace" in response.text
-    assert "documentState.namespaces[namespace]" in response.text
-    assert 'api("/state/schema")' in response.text
-    assert '"/state/namespaces/" + encodeURIComponent(namespace)' in response.text
+    assert 'from "/cockpit/assets/shared-state-v1.js"' in response.text
+    assert "resetSharedStateEditor();" in response.text
 
 
 def test_discography_card_can_map_a_random_memory_lane_artist(

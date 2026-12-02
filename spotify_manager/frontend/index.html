@@ -550,12 +550,13 @@
 <div class="toast" id="toast" role="status"></div>
 
 <script type="module">
-import { api, downloadAttachment, hasPassword } from "/cockpit/assets/requests-v1.js";
+import { api, hasPassword } from "/cockpit/assets/requests-v1.js";
 import { bindSession, checkHealth } from "/cockpit/assets/session-v1.js";
-import { loadServerFilesStatus, renderSharedStateStatus, setMirrorMode } from "/cockpit/assets/signal-board-v1.js";
+import { loadServerFilesStatus, setMirrorMode } from "/cockpit/assets/signal-board-v1.js";
 import { esc, isAnalysisActive, renderError, renderResult, setBusy, showToast } from "/cockpit/assets/ui-v1.js";
 import { recoveryActions, recoveryJob, resetRecoveryJobs, restoreRecoveryJobs } from "/cockpit/assets/recovery-v1.js";
 import { annualJob, startAnnualRoutines } from "/cockpit/assets/annual-v1.js";
+import { resetSharedStateEditor, sharedStateActions } from "/cockpit/assets/shared-state-v1.js";
 import { reconcileReleaseCheckState, releaseCheckActions, releaseCheckJob, resetReleaseCheck } from "/cockpit/assets/release-check-v1.js";
 import { discographyActions, discographyJob } from "/cockpit/assets/discographies-v1.js";
 import { discoveryActions, foundArtJob } from "/cockpit/assets/discovery-v1.js";
@@ -574,12 +575,6 @@ import { scrobbleHistoryActions, scrobbleHistoryJob } from "/cockpit/assets/scro
 (function () {
   "use strict";
   var app = document.getElementById("app");
-  var sharedStateSnapshot = null;
-  var sharedStateEditorSchema = null;
-  var sharedStateEditorBaseline = "";
-  var sharedStateEditorNamespace = "";
-  var sharedStateEditorMode = "guided";
-  var sharedStateWorkingValue = {};
 
   function createTerminalTrigger(scope) {
     var trigger = document.createElement("button");
@@ -703,328 +698,6 @@ import { scrobbleHistoryActions, scrobbleHistoryJob } from "/cockpit/assets/scro
     });
   }
 
-  function stateEditorValue(documentState, namespace) {
-    if (!namespace) return documentState;
-    var envelope = documentState && documentState.namespaces
-      ? documentState.namespaces[namespace]
-      : null;
-    return envelope ? envelope.value : {};
-  }
-
-  function cloneStateValue(value) {
-    return JSON.parse(JSON.stringify(value));
-  }
-
-  function populateStateNamespaceSelect(documentState, preferredNamespace) {
-    var select = document.getElementById("stateNamespaceSelect");
-    var namespaces = (documentState && documentState.namespaces) || {};
-    select.replaceChildren(new Option("Entire state", ""));
-    Object.keys(namespaces).sort(function (left, right) {
-      return left.localeCompare(right);
-    }).forEach(function (namespace) {
-      var definition = sharedStateEditorSchema && sharedStateEditorSchema.namespaces
-        ? sharedStateEditorSchema.namespaces[namespace]
-        : null;
-      var label = definition && definition.label
-        ? namespace + " · " + definition.label
-        : namespace;
-      select.add(new Option(label, namespace));
-    });
-    select.value = Object.prototype.hasOwnProperty.call(namespaces, preferredNamespace)
-      ? preferredNamespace
-      : "";
-    return select.value;
-  }
-
-  function stateEditorDefinition() {
-    if (!sharedStateEditorSchema) return { rules: [] };
-    if (!sharedStateEditorNamespace) return sharedStateEditorSchema.document || { rules: [] };
-    return sharedStateEditorSchema.namespaces[sharedStateEditorNamespace] || { rules: [] };
-  }
-
-  function statePointer(path) {
-    return "/" + path.map(function (segment) {
-      return String(segment).replace(/~/g, "~0").replace(/\//g, "~1");
-    }).join("/");
-  }
-
-  function stateRuleMatches(pattern, path) {
-    var expected = pattern.split("/").slice(1);
-    if (expected.length !== path.length) return false;
-    return expected.every(function (segment, index) {
-      return segment === "*" || segment === String(path[index])
-        .replace(/~/g, "~0").replace(/\//g, "~1");
-    });
-  }
-
-  function stateEditorRule(path) {
-    var rules = (stateEditorDefinition().rules || []).slice();
-    var rulePath = path;
-    if (!sharedStateEditorNamespace && path.length >= 3 &&
-        path[0] === "namespaces" && path[2] === "value") {
-      var namespaceDefinition = sharedStateEditorSchema.namespaces[path[1]];
-      if (namespaceDefinition) rules = rules.concat(namespaceDefinition.rules || []);
-      rulePath = path.slice(3);
-    }
-    return rules.find(function (rule) { return stateRuleMatches(rule.path, rulePath); }) || {};
-  }
-
-  function stateValueLabel(value) {
-    if (value === null) return "null";
-    if (typeof value === "string") return value;
-    return JSON.stringify(value);
-  }
-
-  function setStateWorkingValue(path, value) {
-    var target = sharedStateWorkingValue;
-    for (var index = 0; index < path.length - 1; index += 1) {
-      target = target[path[index]];
-    }
-    target[path[path.length - 1]] = value;
-    document.getElementById("stateEditor").value = JSON.stringify(
-      sharedStateWorkingValue,
-      null,
-      2
-    );
-    updateStateEditorStatus();
-  }
-
-  function createStateScalarControl(value, path, readOnly) {
-    var rule = stateEditorRule(path);
-    if (readOnly || rule.read_only || value === null) {
-      var output = document.createElement("div");
-      output.className = "state-field-readonly";
-      output.textContent = stateValueLabel(value);
-      return output;
-    }
-    if (rule.control === "select") {
-      var select = document.createElement("select");
-      select.className = "state-field-control";
-      (rule.options || []).forEach(function (optionValue) {
-        var option = document.createElement("option");
-        option.value = JSON.stringify(optionValue);
-        option.textContent = stateValueLabel(optionValue);
-        option.selected = optionValue === value;
-        select.appendChild(option);
-      });
-      select.addEventListener("change", function () {
-        setStateWorkingValue(path, JSON.parse(select.value));
-      });
-      return select;
-    }
-    if (typeof value === "boolean") {
-      var booleanWrap = document.createElement("div");
-      booleanWrap.className = "state-field-boolean";
-      var checkbox = document.createElement("input");
-      checkbox.type = "checkbox";
-      checkbox.checked = value;
-      checkbox.setAttribute("aria-label", String(path[path.length - 1]));
-      checkbox.addEventListener("change", function () {
-        setStateWorkingValue(path, checkbox.checked);
-      });
-      booleanWrap.appendChild(checkbox);
-      return booleanWrap;
-    }
-    var input = document.createElement("input");
-    input.className = "state-field-control";
-    if (typeof value === "number") {
-      input.type = "number";
-      input.step = Number.isInteger(value) ? "1" : "any";
-      input.value = String(value);
-      input.addEventListener("change", function () {
-        var next = Number(input.value);
-        if (!Number.isFinite(next)) {
-          input.value = String(value);
-          showToast("Enter a valid number", "err");
-          return;
-        }
-        setStateWorkingValue(path, next);
-      });
-    } else {
-      input.type = "text";
-      input.value = String(value);
-      input.addEventListener("input", function () {
-        setStateWorkingValue(path, input.value);
-      });
-    }
-    return input;
-  }
-
-  function stateContainerCount(value) {
-    return Array.isArray(value) ? value.length : Object.keys(value).length;
-  }
-
-  function renderStateTreeEntries(container, value, path, readOnly) {
-    var entries = Array.isArray(value)
-      ? value.map(function (item, index) { return [index, item]; })
-      : Object.entries(value);
-    if (!entries.length) {
-      var empty = document.createElement("div");
-      empty.className = "state-tree-empty";
-      empty.textContent = Array.isArray(value) ? "Empty array" : "Empty object";
-      container.appendChild(empty);
-      return;
-    }
-    entries.forEach(function (entry) {
-      var key = entry[0];
-      var child = entry[1];
-      var childPath = path.concat([key]);
-      var rule = stateEditorRule(childPath);
-      var childReadOnly = readOnly || Boolean(rule.read_only);
-      if (child !== null && typeof child === "object") {
-        var details = document.createElement("details");
-        var summary = document.createElement("summary");
-        var name = document.createElement("span");
-        name.textContent = String(key);
-        var count = document.createElement("span");
-        count.className = "state-tree-count";
-        count.textContent = (Array.isArray(child) ? "array" : "object") +
-          " · " + stateContainerCount(child);
-        summary.appendChild(name);
-        summary.appendChild(count);
-        details.appendChild(summary);
-        details.addEventListener("toggle", function () {
-          if (!details.open || details.dataset.loaded === "true") return;
-          var children = document.createElement("div");
-          children.className = "state-tree state-tree-children";
-          renderStateTreeEntries(children, child, childPath, childReadOnly);
-          details.appendChild(children);
-          details.dataset.loaded = "true";
-        });
-        container.appendChild(details);
-        return;
-      }
-      var row = document.createElement("div");
-      row.className = "state-field-row";
-      var label = document.createElement("div");
-      label.className = "state-field-name";
-      label.textContent = String(key);
-      label.title = statePointer(childPath);
-      row.appendChild(label);
-      row.appendChild(createStateScalarControl(child, childPath, childReadOnly));
-      container.appendChild(row);
-    });
-  }
-
-  function renderGuidedStateEditor() {
-    var guided = document.getElementById("stateGuidedEditor");
-    guided.replaceChildren();
-    var tree = document.createElement("div");
-    tree.className = "state-tree";
-    renderStateTreeEntries(tree, sharedStateWorkingValue, [], false);
-    guided.appendChild(tree);
-  }
-
-  function updateStateEditorStatus() {
-    var status = document.getElementById("stateEditorStatus");
-    var changed = stateEditorHasUnsavedChanges();
-    status.textContent = changed ? "Unsaved changes" : "Saved snapshot";
-    status.style.color = changed ? "var(--yellow)" : "var(--muted)";
-  }
-
-  function renderStateEditor(documentState, namespace) {
-    sharedStateEditorNamespace = namespace;
-    sharedStateWorkingValue = cloneStateValue(stateEditorValue(documentState, namespace));
-    sharedStateEditorBaseline = JSON.stringify(sharedStateWorkingValue);
-    document.getElementById("stateEditor").value = JSON.stringify(
-      sharedStateWorkingValue,
-      null,
-      2
-    );
-    renderGuidedStateEditor();
-    updateStateEditorStatus();
-  }
-
-  function stateEditorHasUnsavedChanges() {
-    if (sharedStateEditorMode === "advanced") {
-      try {
-        return JSON.stringify(JSON.parse(document.getElementById("stateEditor").value)) !==
-          sharedStateEditorBaseline;
-      } catch (e) {
-        return true;
-      }
-    }
-    return JSON.stringify(sharedStateWorkingValue) !== sharedStateEditorBaseline;
-  }
-
-  function setStateEditorMode(mode) {
-    if (mode === sharedStateEditorMode) return true;
-    if (mode === "guided") {
-      try {
-        sharedStateWorkingValue = JSON.parse(document.getElementById("stateEditor").value);
-      } catch (e) {
-        showToast("Fix the invalid JSON before returning to Guided mode", "err");
-        return false;
-      }
-      renderGuidedStateEditor();
-    } else {
-      document.getElementById("stateEditor").value = JSON.stringify(
-        sharedStateWorkingValue,
-        null,
-        2
-      );
-    }
-    sharedStateEditorMode = mode;
-    document.getElementById("stateGuidedEditor").hidden = mode !== "guided";
-    document.getElementById("stateEditor").hidden = mode !== "advanced";
-    document.querySelectorAll('[data-action="stateEditorMode"]').forEach(function (button) {
-      var active = button.dataset.stateEditorMode === mode;
-      button.classList.toggle("active", active);
-      button.setAttribute("aria-pressed", active ? "true" : "false");
-    });
-    updateStateEditorStatus();
-    return true;
-  }
-
-  function readStateEditorValue() {
-    if (sharedStateEditorMode === "advanced") {
-      return JSON.parse(document.getElementById("stateEditor").value);
-    }
-    return cloneStateValue(sharedStateWorkingValue);
-  }
-
-  function renderSharedState(snapshot, updateEditor, preferredNamespace) {
-    sharedStateSnapshot = snapshot;
-    var documentState = snapshot && snapshot.document;
-    renderSharedStateStatus({
-      revision: snapshot.revision,
-      updated_at: documentState && documentState.updated_at,
-      namespaces: (documentState && documentState.namespaces) || {},
-    });
-    document.getElementById("stateRevision").textContent = snapshot.revision || "Unknown revision";
-    if (updateEditor !== false) {
-      var namespace = populateStateNamespaceSelect(
-        documentState,
-        preferredNamespace == null ? sharedStateEditorNamespace : preferredNamespace
-      );
-      renderStateEditor(documentState, namespace);
-    }
-  }
-
-  async function loadSharedStateEditor(preferredNamespace) {
-    var requests = [api("/state")];
-    if (!sharedStateEditorSchema) requests.push(api("/state/schema"));
-    var responses = await Promise.all(requests);
-    var snapshot = responses[0];
-    if (responses[1]) sharedStateEditorSchema = responses[1];
-    renderSharedState(snapshot, true, preferredNamespace);
-    return snapshot;
-  }
-
-  function switchSharedStateNamespace(select) {
-    var nextNamespace = select.value;
-    if (stateEditorHasUnsavedChanges() &&
-        !confirm("Discard unsaved state edits and change namespace?")) {
-      select.value = sharedStateEditorNamespace;
-      return;
-    }
-    renderStateEditor(sharedStateSnapshot.document, nextNamespace);
-  }
-
-  async function downloadSharedState() {
-    await downloadAttachment("/state/export", "spotify-manager-state.json");
-  }
-
   function managedPlaylistJob(kind) {
     if (kind === "found") return foundArtJob;
     if (kind === "newYear") return annualJob;
@@ -1122,6 +795,7 @@ import { scrobbleHistoryActions, scrobbleHistoryJob } from "/cockpit/assets/scro
   }
 
   var actions = {
+    ...sharedStateActions,
     ...recoveryActions,
     ...discoveryActions,
     ...discographyActions,
@@ -1141,94 +815,6 @@ import { scrobbleHistoryActions, scrobbleHistoryJob } from "/cockpit/assets/scro
     cancelNewYear() { return annualJob.cancel(); },
     async flushModeControl(btn) { return changeFlushControl(btn); },
     async checkFlushMode(btn) { return checkFlushMode(btn); },
-    async openSharedState(btn) {
-      setBusy(btn, true, "Loading state…");
-      try {
-        await loadSharedStateEditor(sharedStateEditorNamespace);
-        document.getElementById("stateDialog").showModal();
-      } catch (e) {
-        showToast(e.detail || "Could not load shared state", "err");
-      }
-      setBusy(btn, false);
-    },
-
-    closeSharedState() {
-      if (stateEditorHasUnsavedChanges() && !confirm("Discard unsaved state edits?")) {
-        return;
-      }
-      document.getElementById("stateDialog").close();
-    },
-
-    stateEditorMode(btn) {
-      setStateEditorMode(btn.dataset.stateEditorMode);
-    },
-
-    async reloadSharedState(btn) {
-      if (stateEditorHasUnsavedChanges() && !confirm("Discard unsaved state edits and reload?")) {
-        return;
-      }
-      setBusy(btn, true, "Reloading state…");
-      try {
-        await loadSharedStateEditor(sharedStateEditorNamespace);
-        showToast("Shared state reloaded", "ok");
-      } catch (e) {
-        showToast(e.detail || "Could not reload shared state", "err");
-      }
-      setBusy(btn, false);
-    },
-
-    async saveSharedState(btn) {
-      if (!sharedStateSnapshot) return;
-      var editedValue;
-      try {
-        editedValue = readStateEditorValue();
-      } catch (e) {
-        showToast("State editor contains invalid JSON", "err");
-        return;
-      }
-      var namespace = document.getElementById("stateNamespaceSelect").value;
-      if (namespace) {
-        if (!editedValue || typeof editedValue !== "object" || Array.isArray(editedValue)) {
-          showToast("A state namespace must contain a JSON object", "err");
-          return;
-        }
-      }
-      var confirmation = namespace
-        ? "Replace the shared state namespace “" + namespace + "”?"
-        : "Replace the complete shared application state?";
-      if (!confirm(confirmation)) return;
-      setBusy(btn, true, "Saving state…");
-      try {
-        var path = namespace
-          ? "/state/namespaces/" + encodeURIComponent(namespace)
-          : "/state";
-        var payload = { expected_revision: sharedStateSnapshot.revision };
-        if (namespace) payload.value = editedValue;
-        else payload.document = editedValue;
-        var saved = await api(path, { method: "PUT", json: payload });
-        renderSharedState(saved, true, namespace);
-        showToast(namespace ? namespace + " state saved" : "Shared state saved", "ok");
-      } catch (e) {
-        if (e.status === 409) {
-          showToast("State changed elsewhere. Reload before saving.", "err");
-        } else {
-          showToast(e.detail || "Could not save shared state", "err");
-        }
-      }
-      setBusy(btn, false);
-    },
-
-    async exportSharedState(btn) {
-      setBusy(btn, true, "Exporting state…");
-      try {
-        await downloadSharedState();
-        showToast("State snapshot downloaded", "ok");
-      } catch (e) {
-        showToast(e.detail || "Could not export shared state", "err");
-      }
-      setBusy(btn, false);
-    },
-
     mirrorMode(btn) {
       setMirrorMode(btn.dataset.resource, btn.dataset.mirrorMode);
     },
@@ -1409,14 +995,6 @@ import { scrobbleHistoryActions, scrobbleHistoryJob } from "/cockpit/assets/scro
     if (fn) fn(btn);
   });
 
-  document.getElementById("stateNamespaceSelect").addEventListener("change", function () {
-    switchSharedStateNamespace(this);
-  });
-
-  document.getElementById("stateEditor").addEventListener("input", function () {
-    if (sharedStateEditorMode === "advanced") updateStateEditorStatus();
-  });
-
   // Enter-to-submit on the library lookup inputs
   document.getElementById("artistReference").addEventListener("keydown", function (e) {
     if (e.key === "Enter") actions.artistStats(document.querySelector('[data-action="artistStats"]'));
@@ -1465,6 +1043,7 @@ import { scrobbleHistoryActions, scrobbleHistoryJob } from "/cockpit/assets/scro
       foundArtJob.reset();
       discographyJob.reset();
       resetReleaseCheck();
+      resetSharedStateEditor();
       newKidsJob.reset();
       queue2Job.reset();
       queueJob.reset();

@@ -29,6 +29,7 @@ COCKPIT_ASSETS = frozenset(
         "scrobble-history-v1.js",
         "session-v1.js",
         "signal-board-v1.js",
+        "shared-state-v1.js",
         "space-grotesk-latin-v1.woff2",
         "ibm-plex-mono-latin-v1.woff2",
         "SPACE-GROTESK-OFL.txt",
