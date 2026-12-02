@@ -1374,6 +1374,14 @@ test("shared state preserves guided edits, confirmation, and stale revision reco
     .getByRole("combobox")
     .selectOption(JSON.stringify("requeue"));
   await expect(dialog.getByText("Unsaved changes")).toBeVisible();
+  const discard = page.waitForEvent("dialog").then(async (confirmation) => {
+    const message = confirmation.message();
+    await confirmation.dismiss();
+    expect(message).toBe("Discard unsaved state edits?");
+  });
+  await Promise.all([discard, page.keyboard.press("Escape")]);
+  await expect(dialog).toBeVisible();
+  await expect(dialog.getByText("Unsaved changes")).toBeVisible();
   await page.setViewportSize({ width: 320, height: 740 });
   await dialog.getByRole("button", { name: "Advanced JSON" }).click();
   expect(
@@ -1386,6 +1394,15 @@ test("shared state preserves guided edits, confirmation, and stale revision reco
   const path = "/state/namespaces/discography";
   const save = dialog.getByRole("button", { name: "Save", exact: true });
   const warning = "Replace the shared state namespace “discography”?";
+  let releaseSave;
+  const heldSave = new Promise((resolve) => {
+    releaseSave = resolve;
+  });
+  const holdSave = async (route) => {
+    await heldSave;
+    await route.continue();
+  };
+  await page.route(`**${path}`, holdSave);
   const saved = page.waitForResponse(
     (response) =>
       new URL(response.url()).pathname === path &&
@@ -1393,11 +1410,17 @@ test("shared state preserves guided edits, confirmation, and stale revision reco
       response.ok(),
   );
   await confirmAction(page, save, warning, true);
+  await expect(namespace).toBeDisabled();
+  await expect(dialog.getByRole("button", { name: "Reload" })).toBeDisabled();
+  await expect(json).toBeDisabled();
+  releaseSave();
   expect((await saved).request().postDataJSON()).toEqual({
     expected_revision: "sample-revision-1",
     value: { version: 1, next_queue: "requeue" },
   });
+  await page.unroute(`**${path}`, holdSave);
   await expect(dialog.getByText("sample-revision-2")).toBeVisible();
+  await expect(json).toBeEnabled();
 
   const competingEdit = await page.request.put(path, {
     ...credentials,
@@ -1424,4 +1447,47 @@ test("shared state preserves guided edits, confirmation, and stale revision reco
   expect(JSON.parse(await json.inputValue()).next_queue).toBe("memory_lane");
   await dialog.getByRole("button", { name: "Close", exact: true }).click();
   await expect(dialog).toBeHidden();
+  const exported = page.waitForEvent("download");
+  await page.getByRole("button", { name: "Export", exact: true }).click();
+  const attachment = await exported;
+  expect(attachment.suggestedFilename()).toBe("spotify-manager-state.json");
+  const document = JSON.parse(await readFile(await attachment.path(), "utf8"));
+  expect(document.namespaces.discography.value.next_queue).toBe("memory_lane");
+});
+
+test("shared state ignores a delayed editor response after signing out", async ({
+  page,
+}) => {
+  await openCockpit(page);
+  let releaseRead;
+  const heldRead = new Promise((resolve) => {
+    releaseRead = resolve;
+  });
+  const holdRead = async (route) => {
+    await heldRead;
+    await route.continue();
+  };
+  await page.route("**/state", holdRead);
+  const requested = page.waitForRequest(
+    (request) => new URL(request.url()).pathname === "/state",
+  );
+  const view = page.getByRole("button", { name: "View", exact: true });
+  await view.click();
+  await requested;
+  await page.getByRole("button", { name: "Sign out" }).click();
+  await expect(page.getByLabel("App password")).toBeFocused();
+  const completed = page.waitForResponse(
+    (response) =>
+      new URL(response.url()).pathname === "/state" && response.ok(),
+  );
+  releaseRead();
+  await completed;
+  await page.unroute("**/state", holdRead);
+  await submitPassword(page, credentials.headers["X-App-Password"]);
+  const dialog = page.getByRole("dialog", { name: "Shared state" });
+  await expect(dialog).toBeHidden();
+  await expect(page.locator("#stateRevision")).toHaveText("Loading…");
+  await expect(page.locator("#stateEditor")).toHaveValue("");
+  await view.click();
+  await expect(dialog.getByText("sample-revision-1")).toBeVisible();
 });
