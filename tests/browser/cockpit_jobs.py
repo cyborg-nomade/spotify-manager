@@ -31,6 +31,16 @@ from spotify_manager.interfaces.http.models.palace import PalaceAlbumSelectionRe
 from spotify_manager.interfaces.http.models.recommendations import (
     FoundArtSelectionResult,
 )
+from spotify_manager.interfaces.http.models.recommendations import SauvignonAlbumOption
+from spotify_manager.interfaces.http.models.recommendations import (
+    SauvignonChoiceRequest,
+)
+from spotify_manager.interfaces.http.models.recommendations import (
+    SauvignonPendingChoice,
+)
+from spotify_manager.interfaces.http.models.recommendations import (
+    SauvignonSelectionResult,
+)
 from spotify_manager.interfaces.http.models.requeue import RequeueChoiceRequest
 from spotify_manager.interfaces.http.models.requeue import RequeuePendingChoice
 from spotify_manager.interfaces.http.models.slow_listening import (
@@ -97,12 +107,12 @@ SLOW_LISTENING = "flush-slow-listening"
 SOMETHING_OLD = "something-old"
 REQUEUE = "flush-requeue-for-a-dream"
 PALACE = "fill-palace-of-memory"
+SAUVIGNON = "fill-sauvignon-from-lastfm"
 HISTORY = "update-scrobble-history"
 EMPTY_LISTS = frozenset(
     {
         "check-new-releases",
         "fill-queue-from-lastfm",
-        "fill-sauvignon-from-lastfm",
         "flush-queue",
         "plan-discographies",
     }
@@ -1333,6 +1343,165 @@ def _finish_sample_palace(job: BlastJobResult, *, selected: bool) -> None:
     ]
 
 
+@router.post(f"/{SAUVIGNON}", status_code=202)
+async def start_sauvignon(dry_run: bool) -> BlastJobResult:
+    """Start a sample Sauvignon discovery with a Spotify album match.
+
+    Args:
+        dry_run: Whether to preview the proposed album marker.
+
+    Returns:
+        A job with a sample album to match.
+
+    Raises:
+        HTTPException: Flush Mode blocks the run or a job is already active.
+    """
+    if (await flush_status()).active:
+        raise HTTPException(409, "Flush Mode blocks new Sauvignon runs.")
+    match = _annual_match()
+    match.request_id = "sample-sauvignon-match"
+    match.albums[0].spotify_id = "sample-sauvignon-match-album"
+    match.albums[0].url = "https://open.spotify.com/album/sample-sauvignon-match-album"
+    return _store_playlist(
+        SAUVIGNON,
+        BlastJobResult(
+            job_id="sample-sauvignon",
+            command="fill_sauvignon_from_lastfm",
+            status="waiting",
+            detail="Review the sample Sauvignon album match",
+            dry_run=dry_run,
+            week_start="2024-10-28",
+            history_scrobbles=70,
+            sauvignon_history_albums=16,
+            sauvignon_seed_count=3,
+            sauvignon_track_candidate_count=7,
+            sauvignon_album_candidate_count=2,
+            track_match_pending_choice=match,
+        ),
+    )
+
+
+def _sample_sauvignon_edition(
+    spotify_id: str, name: str, total: int
+) -> SauvignonAlbumOption:
+    return SauvignonAlbumOption(
+        spotify_id=spotify_id,
+        artist="Vesper Static",
+        album=name,
+        release_type="album",
+        release_date="2020",
+        total_tracks=total,
+    )
+
+
+def _sample_sauvignon_choice() -> SauvignonPendingChoice:
+    return SauvignonPendingChoice(
+        artist="Vesper Static",
+        album="Soft Relay",
+        score=0.82,
+        best_match=0.94,
+        base_rank=2,
+        weekly_rank=0.83,
+        supporting_tracks=["Clear Frequencies"],
+        options=[
+            _sample_sauvignon_edition("sample-sauvignon-original", "Soft Relay", 8),
+            _sample_sauvignon_edition(
+                "sample-sauvignon-expanded", "Soft Relay Expanded", 12
+            ),
+        ],
+    )
+
+
+@router.post(f"/{SAUVIGNON}-jobs/{{job_id}}/match")
+async def match_sauvignon(
+    job_id: str, update: TrackMatchChoiceRequest
+) -> BlastJobResult:
+    """Resolve the current sample Spotify match before reviewing editions.
+
+    Args:
+        job_id: Identifier received at launch.
+        update: The observed request ID and selected album or empty choice.
+
+    Returns:
+        The next sample edition choice or a completed job.
+
+    Raises:
+        HTTPException: The sample match has changed or the selection is unknown.
+    """
+    job = await playlist_job(SAUVIGNON, job_id)
+    pending = job.track_match_pending_choice
+    if not pending or pending.request_id != update.request_id:
+        raise HTTPException(409, "That sample Sauvignon match is no longer active.")
+    if update.choice not in {"", pending.albums[0].spotify_id}:
+        raise HTTPException(422, "Unknown sample Sauvignon album.")
+    job.track_match_pending_choice = None
+    if update.choice:
+        job.detail = "Review the sample Sauvignon editions"
+        job.sauvignon_pending_choice = _sample_sauvignon_choice()
+    else:
+        _complete_sauvignon_sample(job, None)
+    return job
+
+
+@router.post(f"/{SAUVIGNON}-jobs/{{job_id}}/choice")
+async def choose_sauvignon(
+    job_id: str, update: SauvignonChoiceRequest
+) -> BlastJobResult:
+    """Apply the sample Sauvignon edition, skip, or quit choice.
+
+    Args:
+        job_id: Identifier received at launch.
+        update: The sample edition decision.
+
+    Returns:
+        The sample result for the chosen edition.
+
+    Raises:
+        HTTPException: The sample job or requested edition is unavailable.
+    """
+    job = await playlist_job(SAUVIGNON, job_id)
+    pending = job.sauvignon_pending_choice
+    if pending is None:
+        raise HTTPException(409, "That sample Sauvignon edition is no longer active.")
+    options = {edition.spotify_id: edition for edition in pending.options}
+    if update.choice not in {"__skip__", "__quit__", *options}:
+        raise HTTPException(400, "Unknown sample Sauvignon edition.")
+    _complete_sauvignon_sample(job, options.get(update.choice))
+    if update.choice == "__quit__":
+        job.status = "paused"
+        job.detail = "Sample Sauvignon review stopped"
+    return job
+
+
+def _complete_sauvignon_sample(
+    job: BlastJobResult, edition: SauvignonAlbumOption | None
+) -> None:
+    job.status = "completed"
+    job.detail = "Sample Sauvignon review finished"
+    job.sauvignon_pending_choice = None
+    job.added = int(edition is not None)
+    job.playlist_length_before = 8
+    job.playlist_length_after = 8 + job.added
+    if edition is not None:
+        job.sauvignon_results = [
+            SauvignonSelectionResult(
+                artist=edition.artist,
+                album="Soft Relay",
+                score=0.82,
+                best_match=0.94,
+                supporting_tracks=["Clear Frequencies"],
+                base_rank=2,
+                weekly_rank=0.83,
+                spotify_album=edition.album,
+                spotify_album_id=edition.spotify_id,
+                release_type=edition.release_type,
+                release_date=edition.release_date,
+                first_track="Clear Frequencies",
+                action="added",
+            )
+        ]
+
+
 @router.post(f"/{HISTORY}")
 async def start_history(
     request: Request, dry_run: bool, full_rebuild: bool
@@ -1391,6 +1560,7 @@ async def active_playlist_jobs(route: str) -> list[BlastJobResult]:
         SOMETHING_OLD,
         REQUEUE,
         PALACE,
+        SAUVIGNON,
         HISTORY,
     }:
         raise HTTPException(404, "Unknown sample job family.")
@@ -1595,4 +1765,5 @@ async def cancel_playlist(route: str, job_id: str) -> BlastJobResult:
     job.pending_choice = None
     job.slow_listening_pending_choice = None
     job.something_old_pending_choice = None
+    job.sauvignon_pending_choice = None
     return job

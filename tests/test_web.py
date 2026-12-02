@@ -603,12 +603,9 @@ def test_main_page_places_playlist_routines_in_expected_order(
     assert "somethingOldJob.restore();" in response.text
     assert 'id="sauvignonDryRun" checked' in response.text
     assert 'data-action="startSauvignon"' in response.text
-    assert 'data-action="sauvignonChoice"' in response.text
     assert 'data-action="cancelSauvignon"' in response.text
-    assert '"/commands/fill-sauvignon-from-lastfm-jobs/"' in response.text
-    assert "job.sauvignon_pending_choice" in response.text
-    assert "job.sauvignon_results" in response.text
-    assert "restoreActiveSauvignonJobs();" in response.text
+    assert 'from "/cockpit/assets/sauvignon-v1.js"' in response.text
+    assert "sauvignonJob.restore();" in response.text
     assert 'id="requeueForADreamDryRun" checked' in response.text
     assert 'data-action="startRequeueForADream"' in response.text
     assert 'data-action="cancelRequeueForADream"' in response.text
