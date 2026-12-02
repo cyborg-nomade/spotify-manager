@@ -748,6 +748,115 @@ test("Found Art confirms live runs and stays cancellable when Flush Mode becomes
   await expect(run).toBeEnabled();
 });
 
+test("The Queue restores a Cap fill and preserves the artist search while polling", async ({
+  page,
+}) => {
+  await openCockpit(page);
+  const queue = page.locator("#queueCard");
+  const cap = queue.getByRole("button", { name: "Cap", exact: true });
+  const dryRun = queue.getByLabel("Dry run", { exact: true });
+  const target = queue.getByLabel("Maximum playlist length");
+  const fill = queue.getByRole("button", { name: "Fill", exact: true });
+  await expect(queue.getByLabel("Artists to add")).toHaveValue("20");
+  await expect(dryRun).toBeChecked();
+  await cap.click();
+  await target.fill("24");
+  const start = "/commands/fill-queue-from-lastfm";
+  const launched = postedTo(page, start);
+  await fill.click();
+  const launch = await launched;
+  expect(Object.fromEntries(new URL(launch.url()).searchParams)).toEqual({
+    max_playlist_length: "24",
+    dry_run: "true",
+  });
+  const { job_id: jobId } = await (await launch.response()).json();
+  const job = `${start}-jobs/${jobId}`;
+  const search = queue.getByRole("textbox", { name: "Spotify artist search" });
+  await expect(search).toBeVisible();
+  await page.reload();
+  await expect(search).toBeVisible();
+  await expect(cap).toHaveAttribute("aria-pressed", "true");
+  await expect(target).toHaveValue("24");
+  await expect(target).toBeDisabled();
+  const poll = page.waitForResponse(
+    (response) => new URL(response.url()).pathname === job && response.ok(),
+  );
+  await search.fill("Vesper Static");
+  await poll;
+  await expect(search).toBeFocused();
+  await expect(search).toHaveValue("Vesper Static");
+
+  const found = postedTo(page, job + "/choice");
+  const searchButton = queue.getByRole("button", {
+    name: "Search",
+    exact: true,
+  });
+  await searchButton.click();
+  expect((await found).postDataJSON()).toEqual({
+    choice: "search:Vesper Static",
+  });
+  await expect(
+    queue.getByText("Found the same sample Spotify artist"),
+  ).toBeVisible();
+  await expect(search).toHaveValue("Vesper Static");
+  await expect(searchButton).toBeEnabled();
+
+  const chosen = postedTo(page, job + "/choice");
+  await queue.getByRole("button", { name: /Vesper Static/ }).click();
+  expect((await chosen).postDataJSON()).toEqual({
+    choice: "sample-queue-artist",
+  });
+  await expect(queue.getByText("Sample Queue fill finished")).toBeVisible();
+  await expect(queue.locator(".blast-action")).toHaveText("would add");
+  await expect(fill).toBeEnabled();
+  await expect(dryRun).toBeEnabled();
+});
+
+test("The Queue previews Flush and can still stop a restored live flush in Flush Mode", async ({
+  page,
+}) => {
+  await openCockpit(page);
+  const queue = page.locator("#queueCard");
+  const flush = queue.getByRole("button", { name: "Flush", exact: true });
+  const fill = queue.getByRole("button", { name: "Fill", exact: true });
+  const dryRun = queue.getByLabel("Dry run", { exact: true });
+  const stop = queue.getByTitle("Stop routine", { exact: true });
+  const start = "/commands/flush-queue";
+  const preview = postedTo(page, start);
+  await flush.click();
+  expect(new URL((await preview).url()).searchParams.get("dry_run")).toBe(
+    "true",
+  );
+  await expect(queue.getByText("Soft Relay · After the Signal")).toBeVisible();
+
+  await dryRun.uncheck();
+  const prompt = "Advance the first 10 artists in The Queue?";
+  await confirmAction(page, flush, prompt, false);
+  const launched = postedTo(page, start);
+  await confirmAction(page, flush, prompt, true);
+  const launch = await launched;
+  expect(new URL(launch.url()).searchParams.get("dry_run")).toBe("false");
+  const { job_id: jobId } = await (await launch.response()).json();
+  const job = `${start}-jobs/${jobId}`;
+  await expect(stop).toBeEnabled();
+  await page.reload();
+  await expect(queue.getByText("Advancing the sample Queue")).toBeVisible();
+  await expect(dryRun).not.toBeChecked();
+  await expect(dryRun).toBeDisabled();
+
+  await page.getByRole("button", { name: "Force on", exact: true }).click();
+  await expect(page.locator("#flushModeState")).toHaveText("Active");
+  const cancelled = postedTo(page, job + "/cancel");
+  await stop.click();
+  await cancelled;
+  await expect(queue.getByText("Sample playlist job cancelled")).toBeVisible();
+  await expect(fill).toBeDisabled();
+  await expect(flush).toBeDisabled();
+  await page.getByRole("button", { name: "Force off", exact: true }).click();
+  await expect(fill).toBeEnabled();
+  await expect(flush).toBeEnabled();
+});
+
 test("annual routines reconnect to the same match and retain open rankings during refresh", async ({
   page,
 }) => {
