@@ -122,28 +122,35 @@ export function renderLog(entries) {
   return `<div class="analysis-log" role="log" aria-live="polite">${rows || empty}</div>`;
 }
 
+function refreshAroundPrompt(output, prompt, html) {
+  const updated = document.createElement("template");
+  updated.innerHTML = html;
+  const replacement = updated.content.querySelector(".new-wine-choice");
+  if (replacement?.parentNode !== updated.content) return false;
+  const children = [...updated.content.childNodes];
+  const index = children.indexOf(replacement);
+  for (const child of [...output.childNodes]) {
+    if (child !== prompt) child.remove();
+  }
+  prompt.before(...children.slice(0, index));
+  prompt.after(...children.slice(index + 1));
+  return true;
+}
+
 export function renderChoiceProgress(output, html, key) {
-  // Keep the draft and focused control when polling the same decision.
-  const prompt = ".new-wine-choice";
+  // Keep the current decision mounted so polling does not blur its controls.
   const retained =
     key && output.dataset.jobPrompt === key
-      ? output.querySelector(prompt)
+      ? output.querySelector(":scope > .new-wine-choice")
       : null;
-  const focus = retained?.contains(document.activeElement)
-    ? document.activeElement
-    : null;
-  const options = retained?.querySelector(".plan-catalogue, .new-wine-options");
-  const scroll = options?.scrollTop;
-  renderResult(output, html);
+  const preserved = retained
+    ? refreshAroundPrompt(output, retained, html)
+    : false;
+  if (!preserved) renderResult(output, html);
   output.dataset.jobPrompt = key;
-  if (retained) {
-    output.querySelector(prompt).replaceWith(retained);
-    focus?.focus({ preventScroll: true });
-    if (options) options.scrollTop = scroll;
-  }
   const log = output.querySelector(".analysis-log");
   log.scrollTop = log.scrollHeight;
-  return retained !== null;
+  return preserved;
 }
 
 function actionButton(scope, action) {
@@ -374,7 +381,7 @@ export class PlaylistJob {
     const controls = [
       this.stop,
       ...this.output.querySelectorAll(
-        ".new-wine-choice :is(button, input, select)",
+        ".new-wine-choice :is(button, input, select, textarea)",
       ),
     ].filter((control) => !control.disabled);
     for (const control of controls) control.disabled = true;
