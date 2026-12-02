@@ -42,6 +42,7 @@ LISTENING_ASSETS = frozenset(
     {
         "explorer-v1.js",
         "selection-v1.js",
+        "listening-details-v1.js",
         "charts-v1.js",
         "eras-v1.js",
         "library-v1.js",

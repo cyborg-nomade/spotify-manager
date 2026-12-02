@@ -83,6 +83,8 @@ def test_listening_shell_and_exact_assets_are_open_but_analytics_are_protected(
     assert script.status_code == 200 and "loadSelection" in script.text
     selection = client.get("/lastfm/assets/selection-v1.js")
     assert selection.status_code == 200 and "persistSelection" in selection.text
+    details = client.get("/lastfm/assets/listening-details-v1.js")
+    assert details.status_code == 200 and "ListeningDetails" in details.text
     eras = client.get("/lastfm/assets/eras-v1.js")
     assert eras.status_code == 200 and "groupedEraOrder" in eras.text
     assert client.get("/lastfm/assets/echarts-6.0.0.min.js").status_code == 200
@@ -97,6 +99,7 @@ def test_listening_shell_and_exact_assets_are_open_but_analytics_are_protected(
         ("/cockpit/assets/design-v1.css", "no-cache"),
         ("/lastfm/assets/explorer-v1.js?v=2", "no-cache"),
         ("/lastfm/assets/selection-v1.js", "no-cache"),
+        ("/lastfm/assets/listening-details-v1.js", "no-cache"),
         ("/lastfm/assets/charts-v1.js?v=2", "no-cache"),
         ("/lastfm/assets/tables-v1.js?v=2", "no-cache"),
         ("/lastfm/assets/eras-v1.js?v=2", "no-cache"),
