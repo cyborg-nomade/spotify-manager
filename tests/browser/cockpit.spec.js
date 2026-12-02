@@ -881,14 +881,10 @@ test("Flush Mode cancels a pending status read when saving a manual override", a
   const heldRead = new Promise((resolve) => {
     releaseRead = resolve;
   });
-  await page.route(
-    "**/flush-mode",
-    async (route) => {
-      await heldRead;
-      await route.continue().catch(() => {});
-    },
-    { times: 1 },
-  );
+  await page.route("**/flush-mode", async (route) => {
+    await heldRead;
+    await route.continue().catch(() => {});
+  });
   const previousRead = page.waitForRequest(
     (request) => new URL(request.url()).pathname === "/flush-mode",
   );
@@ -902,14 +898,10 @@ test("Flush Mode cancels a pending status read when saving a manual override", a
   const held = new Promise((resolve) => {
     releaseOverride = resolve;
   });
-  await page.route(
-    "**/flush-mode/control",
-    async (route) => {
-      await held;
-      await route.continue();
-    },
-    { times: 1 },
-  );
+  await page.route("**/flush-mode/control", async (route) => {
+    await held;
+    await route.continue();
+  });
   const outgoing = page.waitForRequest(
     (request) =>
       new URL(request.url()).pathname === "/flush-mode/control" &&
@@ -918,13 +910,13 @@ test("Flush Mode cancels a pending status read when saving a manual override", a
   await page.getByRole("button", { name: "Force on", exact: true }).click();
   expect((await outgoing).postDataJSON()).toEqual({ control: "on" });
   await cancelled;
-  releaseRead();
   await expect(page.getByRole("button", { name: "Check now" })).toBeDisabled();
   await expect(
     page.getByRole("button", { name: "Force off", exact: true }),
   ).toBeDisabled();
   releaseOverride();
   await expect(status).toHaveText("Active");
+  releaseRead();
 
   const checked = postedTo(page, "/flush-mode/check");
   await page.getByRole("button", { name: "Check now" }).click();
