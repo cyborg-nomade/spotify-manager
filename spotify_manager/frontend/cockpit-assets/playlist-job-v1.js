@@ -174,7 +174,9 @@ export class PlaylistJob {
     }
     this.stop = actionButton(config.stopAction);
     this.output = document.getElementById(config.outputId);
-    this.dryRun = document.getElementById(config.dryRunId);
+    this.dryRun = config.dryRunId
+      ? document.getElementById(config.dryRunId)
+      : null;
   }
 
   get status() {
@@ -272,7 +274,7 @@ export class PlaylistJob {
     delete this.output.dataset.jobPrompt;
     this.stop.hidden = true;
     this.#setStartBusy(false);
-    if (this.config.lockDryRun) this.dryRun.disabled = false;
+    if (this.dryRun && this.config.lockDryRun) this.dryRun.disabled = false;
   }
 
   #ownsChoice(button) {
@@ -294,6 +296,8 @@ export class PlaylistJob {
       if ((button.dataset.busy === "true") !== busy)
         setBusy(button, busy, label);
     }
+    for (const control of this.config.lockedControls || [])
+      control.disabled = busy;
   }
 
   #interrupt() {
@@ -324,7 +328,10 @@ export class PlaylistJob {
       return true;
     } catch (error) {
       if (this.#current(generation))
-        this.#showError(error, "Could not read playlist progress");
+        this.#showError(
+          error,
+          this.config.pollError ?? "Could not read playlist progress",
+        );
       return false;
     }
   }
@@ -378,8 +385,10 @@ export class PlaylistJob {
   #present(job) {
     this.#job = job;
     const active = isAnalysisActive(job.status);
-    this.dryRun.checked = Boolean(job.dry_run);
-    if (this.config.lockDryRun) this.dryRun.disabled = active;
+    if (this.dryRun) {
+      this.dryRun.checked = Boolean(job.dry_run);
+      if (this.config.lockDryRun) this.dryRun.disabled = active;
+    }
     this.stop.hidden = !active;
     this.stop.disabled = job.status === "cancelling";
     this.#setStartBusy(active, "Running…");

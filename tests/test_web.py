@@ -625,12 +625,8 @@ def test_main_page_places_playlist_routines_in_expected_order(
     assert 'data-resource="history" data-mirror-mode="full"' in response.text
     assert 'data-action="startScrobbleHistory"' in response.text
     assert 'data-action="cancelScrobbleHistory"' in response.text
-    assert 'setMirrorMode("history", job.history_full_rebuild' in response.text
-    assert '"/commands/update-scrobble-history-jobs/"' in response.text
-    assert "job.history_export_scrobbles" in response.text
-    assert "job.history_legacy_scrobbles_added" in response.text
-    assert "job.history_backup_path" in response.text
-    assert "restoreActiveScrobbleHistoryJobs();" in response.text
+    assert 'from "/cockpit/assets/scrobble-history-v1.js"' in response.text
+    assert "scrobbleHistoryJob.restore();" in response.text
     assert 'data-action="openGenreReveal"' in response.text
     assert 'data-mode="mirror-albums"' in response.text
     assert 'data-mode="mirror-tracks"' in response.text
@@ -726,10 +722,6 @@ def test_main_page_preserves_the_signal_board_and_routine_controls(
     assert 'api("/tracks/scrobbles?" + q.toString())' in response.text
     assert "actions.trackScrobble" in response.text
     assert "var starts = document.querySelectorAll" in response.text
-    assert (
-        'showToast("Scrobble history update finished", "ok");\n'
-        "        loadServerFilesStatus();"
-    ) in response.text
     assert 'data-choice="skip-artist">Skip permanently</button>' in response.text
     assert 'data-choice="pending">Keep pending</button>' in response.text
     assert "choice.unattached_single" in response.text

@@ -341,6 +341,11 @@ test("the Last.fm row refreshes, downloads a history attachment, and opens Explo
     "true",
   );
   const refresh = postedTo(page, "/commands/update-scrobble-history");
+  const sourceStatus = page.waitForResponse(
+    (response) =>
+      new URL(response.url()).pathname === "/library-mirrors/status" &&
+      response.ok(),
+  );
   await history.getByRole("button", { name: "Sync", exact: true }).click();
   const parameters = new URL((await refresh).url()).searchParams;
   expect(Object.fromEntries(parameters)).toEqual({
@@ -348,6 +353,10 @@ test("the Last.fm row refreshes, downloads a history attachment, and opens Explo
     full_rebuild: "false",
   });
   await expect(history.getByText("Sample history refreshed")).toBeVisible();
+  await expect(
+    history.getByText(/Existing export: 781 scrobbles/),
+  ).toBeVisible();
+  await sourceStatus;
   const attachment = page.waitForEvent("download");
   await history.getByRole("button", { name: "Download" }).click();
   const downloaded = await attachment;
@@ -362,6 +371,53 @@ test("the Last.fm row refreshes, downloads a history attachment, and opens Explo
   await expect(
     page.getByRole("button", { name: "Unlock explorer" }),
   ).toBeVisible();
+});
+
+test("a Full Last.fm refresh reconnects after reload and can be stopped", async ({
+  page,
+}) => {
+  await openCockpit(page);
+  const history = page.locator("#scrobbleHistoryCard");
+  const recent = history.getByRole("button", { name: "Recent" });
+  const full = history.getByRole("button", { name: "Full" });
+  const sync = history.getByRole("button", { name: "Sync", exact: true });
+  const start = "/commands/update-scrobble-history";
+  await full.click();
+  const launch = postedTo(page, start);
+  await sync.click();
+  const request = await launch;
+  expect(Object.fromEntries(new URL(request.url()).searchParams)).toEqual({
+    dry_run: "false",
+    full_rebuild: "true",
+  });
+  await expect(
+    history.getByText("Rebuilding sample scrobble history"),
+  ).toBeVisible();
+  await expect(recent).toBeDisabled();
+  await expect(full).toBeDisabled();
+
+  const { job_id: jobId } = await (await request.response()).json();
+  const job = start + "-jobs/" + jobId;
+  const reconnected = page.waitForResponse(
+    (response) => new URL(response.url()).pathname === job && response.ok(),
+  );
+  await page.reload();
+  await reconnected;
+  await expect(full).toHaveAttribute("aria-pressed", "true");
+  await expect(full).toBeDisabled();
+  await expect(recent).toBeDisabled();
+  await expect(history.getByRole("button", { name: "Download" })).toBeEnabled();
+
+  const cancel = postedTo(page, job + "/cancel");
+  await history.getByTitle("Stop history refresh", { exact: true }).click();
+  await cancel;
+  await expect(
+    history.getByText("Sample playlist job cancelled"),
+  ).toBeVisible();
+  await expect(sync).toBeEnabled();
+  await expect(recent).toBeEnabled();
+  await expect(full).toBeEnabled();
+  await expect(full).toHaveAttribute("aria-pressed", "true");
 });
 
 test("Blast starts in Count dry-run mode and can reconnect to a concurrent Cap run", async ({
