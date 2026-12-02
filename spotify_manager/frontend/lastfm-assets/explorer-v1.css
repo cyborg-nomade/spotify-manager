@@ -640,6 +640,10 @@ td:first-child {
 .pagination button {
   font-size: 11px;
 }
+.pagination button[aria-disabled="true"] {
+  opacity: 0.58;
+  cursor: wait;
+}
 .error {
   color: #ffb4a6;
   font-size: 12px;

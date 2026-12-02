@@ -60,6 +60,107 @@ test("shell is private, charts render, and entity records paginate", async ({
   expect(failures).toEqual([]);
 });
 
+test("a failed record page keeps the visible results and lets the same page be retried", async ({
+  page,
+}) => {
+  await unlock(page);
+  await allTime(page);
+  await page
+    .locator("#rankings-table")
+    .getByRole("button", { name: "Alpha", exact: true })
+    .click();
+  await expect(page.locator("#records-page")).toContainText("Page 1");
+  const rows = page.locator("#records-table");
+  const firstPage = await rows.innerText();
+  const next = page.locator("#records-next");
+  const csv = page
+    .getByRole("dialog", { name: "Alpha" })
+    .getByRole("button", { name: "Export page CSV" });
+  let release;
+  const pending = new Promise((resolve) => {
+    release = resolve;
+  });
+  let attempts = 0;
+  await page.route(
+    (url) =>
+      url.pathname === "/lastfm/analytics/scrobbles" &&
+      url.searchParams.get("page") === "2",
+    async (route) => {
+      attempts += 1;
+      if (attempts > 1) return route.continue();
+      await pending;
+      await route.fulfill({
+        status: 503,
+        json: { detail: "Recorded plays are temporarily unavailable." },
+      });
+    },
+  );
+  await next.click();
+  await expect(next).toBeDisabled();
+  await expect(next).toBeFocused();
+  await expect(csv).toBeDisabled();
+  await next.evaluate((button) => button.click());
+  release();
+  await expect(page.locator("#detail-loading")).toHaveText(
+    "Recorded plays are temporarily unavailable.",
+  );
+  expect(attempts).toBe(1);
+  expect(await rows.innerText()).toBe(firstPage);
+  await expect(page.locator("#records-page")).toContainText("Page 1");
+  await expect(csv).toBeEnabled();
+  await next.click();
+  await expect(page.locator("#records-page")).toContainText("Page 2");
+  expect(attempts).toBe(2);
+});
+
+test("closing a pending artist dialog discards its late error and restores focus", async ({
+  page,
+}) => {
+  await unlock(page);
+  await allTime(page);
+  await page.evaluate(() => {
+    const fetchRecord = window.fetch.bind(window);
+    let delayed = false;
+    window.fetch = async (input, options) => {
+      if (delayed || !String(input).includes("/analytics/entities/artist/"))
+        return fetchRecord(input, options);
+      delayed = true;
+      await new Promise((resolve) => {
+        window.failOldExplorerRead = resolve;
+      });
+      const response = Response.json(
+        { detail: "Older artist read failed." },
+        { status: 503 },
+      );
+      const readBody = response.json.bind(response);
+      response.json = async () => {
+        const body = await readBody();
+        setTimeout(() => {
+          window.oldExplorerReadHandled = true;
+        });
+        return body;
+      };
+      return response;
+    };
+  });
+  const rankings = page.locator("#rankings-table");
+  const alpha = rankings.getByRole("button", { name: "Alpha", exact: true });
+  await alpha.click();
+  await expect(page.locator("#detail-loading")).toHaveText(
+    "Reading the selected history…",
+  );
+  await page.keyboard.press("Escape");
+  await expect(page.locator("#detail")).toBeHidden();
+  await expect(alpha).toBeFocused();
+  await rankings.getByRole("button", { name: "Béta", exact: true }).click();
+  await expect(page.locator("#detail-title")).toHaveText("Béta");
+  await expect(page.locator("#records-table table")).toBeVisible();
+  await page.evaluate(() => window.failOldExplorerRead());
+  await page.waitForFunction(() => window.oldExplorerReadHandled);
+  await expect(page.locator("#detail-loading")).toBeEmpty();
+  await expect(page.locator("#detail-title")).toHaveText("Béta");
+});
+
 test("taste, discovery, and forgotten favorites have accessible tables", async ({
   page,
 }) => {

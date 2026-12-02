@@ -85,6 +85,12 @@ export function lastYearStart(day) {
   return shiftDay(previous.toISOString().slice(0, 10), 1);
 }
 
+export function formatMapPeriod(period) {
+  return period.start === period.end
+    ? period.start
+    : `${period.start} → ${period.end}`;
+}
+
 export function selectionQuery(state, extra = {}) {
   const values = {
     from: state.from,

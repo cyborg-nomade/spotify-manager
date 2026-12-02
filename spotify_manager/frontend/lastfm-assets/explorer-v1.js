@@ -1,4 +1,5 @@
 import {
+  formatMapPeriod,
   lastYearStart,
   listeningViews,
   localDay,
@@ -6,8 +7,9 @@ import {
   readSelection,
   selectionQuery,
   shiftDay,
-} from "./selection-v1.js";
+} from "./selection-v1.js?v=2";
 import * as charts from "./charts-v1.js?v=12";
+import { ListeningDetails } from "./listening-details-v1.js";
 import * as library from "./library-v1.js?v=15";
 import * as playlist from "./playlist-preview-v1.js?v=20";
 import * as rediscovery from "./rediscovery-v1.js?v=19";
@@ -26,7 +28,6 @@ import {
   percent,
   rankingTable,
   recordedTime,
-  recordsTable,
   renderTable,
   returnRate,
 } from "./tables-v1.js?v=7";
@@ -70,16 +71,18 @@ const state = {
   quiltTimer: null,
   quiltAutoPending: false,
   tagTimer: null,
-  recordsPage: 1,
-  recordScope: null,
   data: {},
   controller: null,
-  detailController: null,
   pollTimer: null,
-  detailData: null,
   revision: 0,
   initialized: false,
 };
+
+const details = new ListeningDetails(state, {
+  read: analytics,
+  context,
+  filterArtist: applyDetailArtist,
+});
 
 function context() {
   return {
@@ -106,20 +109,18 @@ function showLogin(message = "") {
   state.snapshot = null;
   state.metadata = null;
   state.data = {};
-  state.detailData = null;
   state.playlistScope = null;
   state.playlistDestination = "new";
   playlist.render({}, state.timezone);
   rediscovery.clear();
   spotifyExport.lock();
   closeLibraryReview();
-  state.recordScope = null;
   state.controller?.abort();
   quilt.reset();
   sessions.reset();
   state.sessionController?.abort();
   state.sessionDetail = null;
-  state.detailController?.abort();
+  details.invalidate();
   clearTimeout(state.pollTimer);
   clearTimeout(state.libraryTimer);
   clearTimeout(state.tagTimer);
@@ -127,7 +128,7 @@ function showLogin(message = "") {
   clearTimeout(state.quiltTimer);
   localStorage.removeItem("sm_pw");
   charts.clearCharts();
-  if ($("detail").open) $("detail").close();
+  details.close();
   $("workspace").hidden = true;
   $("login").hidden = false;
   $("lock").hidden = true;
@@ -1122,7 +1123,7 @@ function loading(value) {
   for (const tab of listeningViews) $("tab-" + tab).inert = value;
   document
     .querySelectorAll(
-      "[data-csv],[data-chart-export],[data-quilt-export],[data-session-export]",
+      '[data-csv]:not([data-csv="records"]),[data-chart-export],[data-quilt-export],[data-session-export]',
     )
     .forEach((button) => (button.disabled = value));
   if (!value && state.tab === "sessions") {
@@ -1179,7 +1180,7 @@ async function loadSelection(recoverVersion = true) {
   sessions.reset();
   state.sessionController?.abort();
   state.sessionDetail = null;
-  state.detailController?.abort();
+  details.invalidate();
   const revision = ++state.revision;
   state.controller = new AbortController();
   state.data = {};
@@ -1230,8 +1231,7 @@ async function loadSelection(recoverVersion = true) {
     renderView(results.slice(1));
     if (state.tab === "sessions" && state.selectedSession !== null)
       await loadSessionRecords();
-    if (state.selected && !$("detail").open)
-      await openEntity(state.selected.kind, state.selected.key);
+    if (revision === state.revision) await details.refreshSelection();
   } catch (error) {
     if (
       error.name === "AbortError" ||
@@ -1274,12 +1274,6 @@ function renderOverview(data) {
     `${data.per_active_day.toFixed(1)} / active day`;
   $("metric-missing").textContent =
     `${number(data.counts.missing_album)} plays lack an album`;
-}
-
-function formatMapPeriod(period) {
-  return period.start === period.end
-    ? period.start
-    : `${period.start} → ${period.end}`;
 }
 
 function renderScrobbleMap(data, ctx) {
@@ -1348,7 +1342,7 @@ function openScrobbleMapCell(index, hour) {
     select.value = index;
     renderScrobbleHours();
   }
-  openRecords({ from: period.start, to: period.end, hour });
+  details.openRecords({ from: period.start, to: period.end, hour });
 }
 
 function renderView(results) {
@@ -1582,7 +1576,7 @@ async function selectPeriod(start, end) {
   state.originPage = 1;
   charts.clearCharts();
   await loadSelection();
-  await openRecords();
+  await details.openRecords();
 }
 
 function calendarYears() {
@@ -1852,133 +1846,14 @@ function pageControls(prefix, data) {
   $(prefix + "-next").disabled = data.page >= last;
 }
 
-async function openEntity(kind, key) {
-  if (
-    !["artist", "album", "track"].includes(kind) ||
-    !/^[a-f0-9]{64}$/.test(key || "")
-  )
-    return;
-  state.selected = { kind, key };
-  state.recordScope = null;
-  state.recordsPage = 1;
-  persistSelection(state);
-  state.detailController?.abort();
-  state.detailController = new AbortController();
-  const controller = state.detailController;
-  state.detailData = null;
-  state.data.records = null;
-  document.querySelector('#detail [data-csv="records"]').disabled = true;
-  $("detail-title").textContent = "Loading listening history…";
-  $("detail-description").textContent = "";
-  $("detail-facts").replaceChildren();
-  $("records-table").replaceChildren();
-  $("related-table").replaceChildren();
-  $("detail-chart").hidden = true;
-  $("detail-related").hidden = true;
-  $("detail-loading").textContent = "Reading the selected history…";
-  if (!$("detail").open) $("detail").showModal();
-  try {
-    const data = await analytics(
-      `entities/${kind}/${key}`,
-      {},
-      controller.signal,
-    );
-    if (controller.signal.aborted || controller !== state.detailController)
-      return;
-    state.detailData = data;
-    $("detail-title").textContent = data.lifetime.name;
-    $("detail-kind").textContent = `${kind.toUpperCase()} / RECORDED HISTORY`;
-    $("detail-description").textContent =
-      `${kind === "artist" ? "" : data.lifetime.artist + " · "}Lifetime means all available history through ${state.to}. Selected counts use ${state.from} → ${state.to}.`;
-    const facts = [
-      [number(data.lifetime.plays), "Lifetime recorded plays"],
-      [number(data.overview.counts.scrobbles), "Plays in selection"],
-      [localDay(data.lifetime.first_ms, state.timezone), "First recorded"],
-      [localDay(data.lifetime.last_ms, state.timezone), "Last recorded"],
-    ];
-    for (const [value, label] of facts) {
-      const item = element("div");
-      item.append(element("strong", value), element("span", label));
-      $("detail-facts").append(item);
-    }
-    if (kind === "artist") {
-      const button = element(
-        "button",
-        "Filter all views to this artist",
-        "small-button",
-      );
-      button.addEventListener("click", () => {
-        state.artist = key;
-        state.artistName = data.lifetime.name;
-        $("detail").close();
-        state.rankingPage = 1;
-        state.libraryPage = 1;
-        state.tagPage = 1;
-        state.originPage = 1;
-        loadSelection();
-      });
-      $("detail-facts").append(button);
-    }
-    $("detail-chart").hidden = false;
-    charts.detail(data.activity, context());
-    $("detail-related").hidden = kind === "track";
-    rankingTable("related-table", data.related, "track");
-    state.data.records = data.records;
-    document.querySelector('#detail [data-csv="records"]').disabled = false;
-    recordsTable(data.records, state.timezone);
-    pageControls("records", data.records);
-    $("detail-loading").textContent = "";
-  } catch (error) {
-    if (error.name !== "AbortError" && error.status !== 401)
-      $("detail-loading").textContent = error.message;
-  }
-}
-
-async function openRecords(scope = null) {
-  state.selected = null;
-  state.recordScope = scope;
-  state.detailData = null;
-  state.recordsPage = 1;
-  persistSelection(state);
-  $("detail-title").textContent = "Recorded plays";
-  $("detail-kind").textContent = scope ? "SCROBBLE MAP" : "YOUR SELECTION";
-  $("detail-description").textContent = scope
-    ? `${formatMapPeriod({ start: scope.from, end: scope.to })} · ${String(scope.hour).padStart(2, "0")}:00 local hour · ${state.timezone}`
-    : `${state.from} → ${state.to} · ${state.timezone}`;
-  $("detail-facts").replaceChildren();
-  $("records-table").replaceChildren();
-  $("detail-chart").hidden = true;
-  $("detail-related").hidden = true;
-  if (!$("detail").open) $("detail").showModal();
-  await loadRecords();
-}
-
-async function loadRecords() {
-  state.detailController?.abort();
-  state.detailController = new AbortController();
-  const controller = state.detailController;
-  state.data.records = null;
-  document.querySelector('#detail [data-csv="records"]').disabled = true;
-  $("detail-loading").textContent = "Loading recorded plays…";
-  try {
-    const extra = {
-      ...state.recordScope,
-      page: state.recordsPage,
-      limit: state.selected ? 25 : 50,
-    };
-    if (state.selected) Object.assign(extra, state.selected);
-    const data = await analytics("scrobbles", extra, controller.signal);
-    if (controller.signal.aborted || controller !== state.detailController)
-      return;
-    state.data.records = data;
-    document.querySelector('#detail [data-csv="records"]').disabled = false;
-    recordsTable(data, state.timezone);
-    pageControls("records", data);
-    $("detail-loading").textContent = "";
-  } catch (error) {
-    if (error.name !== "AbortError" && error.status !== 401)
-      $("detail-loading").textContent = error.message;
-  }
+function applyDetailArtist(key, name) {
+  state.artist = key;
+  state.artistName = name;
+  state.rankingPage = 1;
+  state.libraryPage = 1;
+  state.tagPage = 1;
+  state.originPage = 1;
+  loadSelection();
 }
 
 function selectDay(day) {
@@ -2242,25 +2117,8 @@ function exportData(name) {
       ];
     });
   }
-  if (name === "records" && data.records) {
-    headers = [
-      "Recorded UTC",
-      "Track",
-      "Artist",
-      "Album",
-      "Source row ordinal",
-    ];
-    rows = data.records.items.map((item) => [
-      new Date(item.timestamp_ms).toISOString(),
-      item.track,
-      item.artist,
-      item.album,
-      item.ordinal,
-    ]);
-  }
   if (headers.length) {
-    const ctx =
-      name === "records" ? { ...context(), ...state.recordScope } : context();
+    const ctx = context();
     if (name === "scrobble-map")
       ctx.notes = [
         ["Calendar grain", data.scrobbleMap.grain],
@@ -2736,23 +2594,6 @@ $("tag-next").addEventListener("click", () => {
   state.tagPage++;
   loadSelection();
 });
-$("close-detail").addEventListener("click", () => $("detail").close());
-$("detail").addEventListener("close", () => {
-  state.detailController?.abort();
-  state.selected = null;
-  state.recordScope = null;
-  state.detailData = null;
-  persistSelection(state);
-});
-$("records-previous").addEventListener("click", () => {
-  state.recordsPage--;
-  loadRecords();
-});
-$("records-next").addEventListener("click", () => {
-  state.recordsPage++;
-  loadRecords();
-});
-$("all-records").addEventListener("click", () => openRecords());
 $("scrobble-map-period").addEventListener("change", renderScrobbleHours);
 $("scrobble-map-points").addEventListener("change", (event) => {
   if (state.data.scrobbleMap)
@@ -2783,7 +2624,7 @@ document.addEventListener("click", (event) => {
     loadSelection();
   }
   if (button?.dataset.entityKey)
-    openEntity(button.dataset.entityKind, button.dataset.entityKey);
+    details.openEntity(button.dataset.entityKind, button.dataset.entityKey);
   if (button?.dataset.libraryReviewKey)
     openLibraryReview(button.dataset.libraryReviewKey);
   if (button?.dataset.revisitMatch !== undefined) {
@@ -2813,7 +2654,8 @@ document.addEventListener("click", (event) => {
     });
   if (button?.dataset.sessionExport && state.data.sessions)
     exportSessions(button.dataset.sessionExport);
-  if (button?.dataset.csv) exportData(button.dataset.csv);
+  if (button?.dataset.csv && button.dataset.csv !== "records")
+    exportData(button.dataset.csv);
   if (!event.target.closest(".artist-control"))
     $("artist-results").hidden = true;
 });
@@ -2852,7 +2694,7 @@ document.addEventListener("listening:select", (event) => {
     state.originPage = 1;
     loadSelection();
   }
-  if (detail.type === "entity") openEntity(detail.kind, detail.key);
+  if (detail.type === "entity") details.openEntity(detail.kind, detail.key);
   if (detail.type === "day") selectDay(detail.day);
   if (detail.type === "rhythm") selectRhythm(detail.weekday, detail.hour);
 });
