@@ -1,3 +1,12 @@
+import {
+  lastYearStart,
+  listeningViews,
+  localDay,
+  persistSelection,
+  readSelection,
+  selectionQuery,
+  shiftDay,
+} from "./selection-v1.js";
 import * as charts from "./charts-v1.js?v=12";
 import * as library from "./library-v1.js?v=15";
 import * as playlist from "./playlist-preview-v1.js?v=20";
@@ -24,20 +33,6 @@ import {
 
 const $ = (id) => document.getElementById(id);
 const parameters = new URLSearchParams(location.search);
-const tabs = [
-  "overview",
-  "taste",
-  "discovery",
-  "rediscovery",
-  "capsule",
-  "library",
-  "playlist-preview",
-  "tags",
-  "origins",
-  "quilt",
-  "sessions",
-  "scrobble-map",
-];
 const weekdays = [
   "Monday",
   "Tuesday",
@@ -53,29 +48,11 @@ const state = {
   epoch: 0,
   metadata: null,
   snapshot: null,
-  from: parameters.get("from"),
-  to: parameters.get("to"),
-  timezone: parameters.get("tz") || "Europe/Berlin",
-  artist: parameters.get("artist"),
-  artistName: parameters.get("artist_name") || "",
-  weekday: parameters.has("weekday") ? Number(parameters.get("weekday")) : null,
-  hour: parameters.has("hour") ? Number(parameters.get("hour")) : null,
-  tab: tabs.includes(parameters.get("tab"))
-    ? parameters.get("tab")
-    : "overview",
-  preset: parameters.get("preset") || (parameters.has("from") ? null : "year"),
-  eraReference: parameters.get("era_ref"),
-  eraGrouped: parameters.get("era_order") === "grouped",
-  eraThreshold: Math.round(
-    Math.max(0, Math.min(100, Number(parameters.get("era_min")) || 0)),
-  ),
+  ...readSelection(parameters),
   eraOrder: [],
   groupedOrder: null,
   sessionPage: 1,
   sessionRecordPage: 1,
-  selectedSession: /^\d{1,13}$/.test(parameters.get("session") || "")
-    ? parameters.get("session")
-    : null,
   sessionContext: null,
   sessionController: null,
   sessionDetail: null,
@@ -95,9 +72,6 @@ const state = {
   tagTimer: null,
   recordsPage: 1,
   recordScope: null,
-  selected: parameters.has("entity")
-    ? { kind: parameters.get("kind"), key: parameters.get("entity") }
-    : null,
   data: {},
   controller: null,
   detailController: null,
@@ -105,15 +79,7 @@ const state = {
   detailData: null,
   revision: 0,
   initialized: false,
-  timezoneNotice: "",
 };
-try {
-  new Intl.DateTimeFormat("en", { timeZone: state.timezone });
-} catch {
-  state.timezone = "Europe/Berlin";
-  state.timezoneNotice =
-    "The linked timezone was unrecognized; showing Europe/Berlin.";
-}
 
 function context() {
   return {
@@ -224,34 +190,6 @@ async function authenticate() {
       $("retry").hidden = false;
     }
   }
-}
-
-function localDay(timestamp, timezone) {
-  const parts = new Intl.DateTimeFormat("en", {
-    timeZone: timezone,
-    year: "numeric",
-    month: "2-digit",
-    day: "2-digit",
-  }).formatToParts(new Date(timestamp));
-  const values = Object.fromEntries(
-    parts.map((part) => [part.type, part.value]),
-  );
-  return `${values.year}-${values.month}-${values.day}`;
-}
-
-function shiftDay(day, distance) {
-  const value = new Date(`${day}T12:00:00Z`);
-  value.setUTCDate(value.getUTCDate() + distance);
-  return value.toISOString().slice(0, 10);
-}
-
-function lastYearStart(day) {
-  const [year, month, date] = day.split("-").map(Number);
-  const maximum = new Date(Date.UTC(year - 1, month, 0)).getUTCDate();
-  const previous = new Date(
-    Date.UTC(year - 1, month - 1, Math.min(date, maximum)),
-  );
-  return shiftDay(previous.toISOString().slice(0, 10), 1);
 }
 
 function applyPreset(preset) {
@@ -371,17 +309,8 @@ async function checkStatus(force = false) {
   }
 }
 
-function query(extra = {}) {
-  const values = {
-    from: state.from,
-    to: state.to,
-    tz: state.timezone,
-    snapshot: state.snapshot,
-  };
-  if (state.artist) values.artist = state.artist;
-  if (state.weekday !== null) values.weekday = state.weekday;
-  if (state.hour !== null) values.hour = state.hour;
-  return { ...values, ...extra };
+function query(extra) {
+  return selectionQuery(state, extra);
 }
 
 async function analytics(
@@ -397,77 +326,6 @@ async function analytics(
   if (body.snapshot !== state.snapshot)
     throw new Error("The source changed. Reload the selection.");
   return body.data;
-}
-
-function persist() {
-  const url = new URL(location.href);
-  url.search = "";
-  const values = {
-    from: state.from,
-    to: state.to,
-    tz: state.timezone,
-    tab: state.tab,
-  };
-  if (state.preset) values.preset = state.preset;
-  if (state.tab === "library") {
-    values.library_kind = $("library-kind").value;
-    values.library_status = $("library-status").value;
-    values.library_min = $("library-minimum").value;
-    if ($("library-search").value) values.library_q = $("library-search").value;
-  }
-  if (state.tab === "playlist-preview")
-    values.playlist_view = $("playlist-view").value;
-  if (state.tab === "rediscovery") {
-    values.revisit_history = $("revisit-history").value;
-    values.revisit_horizon = $("revisit-horizon").value;
-    values.revisit_plays = $("revisit-plays").value;
-    values.revisit_weeks = $("revisit-weeks").value;
-    if ($("revisit-from").value) values.revisit_from = $("revisit-from").value;
-    if ($("revisit-to").value) values.revisit_to = $("revisit-to").value;
-  }
-  if (state.tab === "sessions") {
-    values.session_gap = $("session-gap").value;
-    values.session_min = $("session-minimum").value;
-    values.session_order = $("session-order").value;
-    if (state.selectedSession !== null) values.session = state.selectedSession;
-  }
-  if (state.tab === "quilt") {
-    values.quilt_size = $("quilt-size").value;
-    values.quilt_labels = String($("quilt-labels").checked);
-    if ($("quilt-search").value) values.quilt_q = $("quilt-search").value;
-  }
-  if (state.tab === "origins") {
-    values.origin_metric = $("origin-metric").value;
-    values.origin_evidence = $("origin-evidence").value;
-    if ($("origin-country").value)
-      values.origin_country = $("origin-country").value;
-    if ($("origin-search").value) values.origin_q = $("origin-search").value;
-  }
-  if (state.tab === "tags") {
-    values.tags_per_artist = $("tag-per-artist").value;
-    values.tag_display = $("tag-display").value;
-    if ($("tag-filter").value) values.tag = $("tag-filter").value;
-    if ($("tag-search").value) values.tag_q = $("tag-search").value;
-  }
-  if (state.tab === "capsule" && state.eraReference)
-    values.era_ref = state.eraReference;
-  if (state.tab === "capsule") {
-    values.era_order = state.eraGrouped ? "grouped" : "chronological";
-    values.era_min = state.eraThreshold;
-  }
-  if (state.artist) {
-    values.artist = state.artist;
-    values.artist_name = state.artistName;
-  }
-  if (state.weekday !== null) values.weekday = state.weekday;
-  if (state.hour !== null) values.hour = state.hour;
-  if (state.selected) {
-    values.kind = state.selected.kind;
-    values.entity = state.selected.key;
-  }
-  for (const [key, value] of Object.entries(values))
-    url.searchParams.set(key, value);
-  history.replaceState(null, "", url);
 }
 
 function libraryQuery() {
@@ -1205,12 +1063,24 @@ async function originAction(action) {
 }
 
 function showTab() {
-  for (const tab of tabs) $("tab-" + tab).hidden = state.tab !== tab;
+  for (const tab of listeningViews) $("tab-" + tab).hidden = state.tab !== tab;
   document.querySelectorAll("[data-tab]").forEach((button) => {
     if (button.dataset.tab === state.tab)
       button.setAttribute("aria-current", "page");
     else button.removeAttribute("aria-current");
   });
+  revealActiveView();
+}
+
+function revealActiveView() {
+  const rail = document.querySelector(".tabs");
+  const active = rail.querySelector('[aria-current="page"]');
+  if (!active || rail.clientWidth === 0) return;
+  const left = rail.getBoundingClientRect().left + rail.clientLeft;
+  const right = left + rail.clientWidth;
+  const bounds = active.getBoundingClientRect();
+  if (bounds.left < left) rail.scrollLeft += bounds.left - left;
+  else if (bounds.right > right) rail.scrollLeft += bounds.right - right;
 }
 
 function renderChips() {
@@ -1249,7 +1119,7 @@ function renderChips() {
 
 function loading(value) {
   $("workspace").setAttribute("aria-busy", String(value));
-  for (const tab of tabs) $("tab-" + tab).inert = value;
+  for (const tab of listeningViews) $("tab-" + tab).inert = value;
   document
     .querySelectorAll(
       "[data-csv],[data-chart-export],[data-quilt-export],[data-session-export]",
@@ -1327,7 +1197,7 @@ async function loadSelection(recoverVersion = true) {
     state.sessionPage = 1;
   }
   state.sessionContext = sessionContext;
-  persist();
+  persistSelection(state);
   loading(true);
   try {
     const tasks = [analytics("overview")];
@@ -1652,7 +1522,7 @@ function renderEraView() {
     threshold: state.eraThreshold / 100,
   });
   renderEraTable();
-  persist();
+  persistSelection(state);
 }
 
 function renderEraTable(comparison = null) {
@@ -1891,7 +1761,7 @@ function closeSession() {
   $("session-detail").hidden = true;
   $("session-records-table").replaceChildren();
   document.querySelector('[data-session-export="records"]').disabled = true;
-  persist();
+  persistSelection(state);
 }
 
 async function loadSessionRecords(scroll = false) {
@@ -1911,7 +1781,7 @@ async function loadSessionRecords(scroll = false) {
   $("session-records-table").replaceChildren();
   $("session-record-status").textContent = "Loading recorded session rows…";
   document.querySelector('[data-session-export="records"]').disabled = true;
-  persist();
+  persistSelection(state);
   try {
     const data = await analytics(
       `sessions/${selected}/records`,
@@ -1991,7 +1861,7 @@ async function openEntity(kind, key) {
   state.selected = { kind, key };
   state.recordScope = null;
   state.recordsPage = 1;
-  persist();
+  persistSelection(state);
   state.detailController?.abort();
   state.detailController = new AbortController();
   const controller = state.detailController;
@@ -2069,7 +1939,7 @@ async function openRecords(scope = null) {
   state.recordScope = scope;
   state.detailData = null;
   state.recordsPage = 1;
-  persist();
+  persistSelection(state);
   $("detail-title").textContent = "Recorded plays";
   $("detail-kind").textContent = scope ? "SCROBBLE MAP" : "YOUR SELECTION";
   $("detail-description").textContent = scope
@@ -2610,7 +2480,7 @@ $("era-threshold").addEventListener("change", () => {
 $("era-reference").addEventListener("change", () => {
   state.eraReference = $("era-reference").value;
   renderEraTable();
-  persist();
+  persistSelection(state);
 });
 $("era-revisit").addEventListener("click", () => {
   const era = state.data.eras?.periods.find(
@@ -2804,7 +2674,7 @@ $("quilt-filters").addEventListener("submit", (event) => {
 $("quilt-size").addEventListener("change", () => loadSelection());
 $("quilt-labels").addEventListener("change", () => {
   quilt.labels();
-  persist();
+  persistSelection(state);
 });
 $("quilt-fetch").addEventListener("click", () => quiltAction());
 $("quilt-cancel").addEventListener("click", () => quiltAction(true));
@@ -2833,7 +2703,7 @@ $("origin-filters").addEventListener("submit", (event) => {
 });
 $("origin-metric").addEventListener("change", () => {
   if (state.data.origins?.items) origins.render(state.data.origins, context());
-  persist();
+  persistSelection(state);
 });
 $("origin-fetch").addEventListener("click", () => originAction("refresh"));
 $("origin-backfill").addEventListener("click", () => originAction("backfill"));
@@ -2854,7 +2724,7 @@ $("tag-filters").addEventListener("submit", (event) => {
 });
 $("tag-display").addEventListener("change", () => {
   if (state.data.tags?.items) tags.render(state.data.tags, context());
-  persist();
+  persistSelection(state);
 });
 $("tag-fetch").addEventListener("click", () => tagAction());
 $("tag-cancel").addEventListener("click", () => tagAction(true));
@@ -2872,7 +2742,7 @@ $("detail").addEventListener("close", () => {
   state.selected = null;
   state.recordScope = null;
   state.detailData = null;
-  persist();
+  persistSelection(state);
 });
 $("records-previous").addEventListener("click", () => {
   state.recordsPage--;
@@ -2954,7 +2824,7 @@ document.addEventListener("listening:select", (event) => {
   if (detail.type === "era" && state.data.eras) {
     state.eraReference = state.data.eras.periods[detail.reference].label;
     renderEraTable(detail.comparison);
-    persist();
+    persistSelection(state);
   }
   if (detail.type === "library-status") {
     $("library-status").value = detail.status;
@@ -2986,7 +2856,10 @@ document.addEventListener("listening:select", (event) => {
   if (detail.type === "day") selectDay(detail.day);
   if (detail.type === "rhythm") selectRhythm(detail.weekday, detail.hour);
 });
-window.addEventListener("resize", charts.resizeCharts);
+window.addEventListener("resize", () => {
+  charts.resizeCharts();
+  revealActiveView();
+});
 setInterval(() => {
   if (state.authenticated && !document.hidden) checkStatus();
 }, 60000);

@@ -215,6 +215,47 @@ test("mobile layout fits and keyboard login works", async ({ page }) => {
   await expect(page.locator("#calendar-table table")).toBeVisible();
 });
 
+test("linked views stay visible on a single-row rail through tablet and phone sizes", async ({
+  page,
+}) => {
+  await unlock(page);
+  await page.goto("/lastfm?tab=scrobble-map&preset=all&tz=UTC");
+  await expect(page.locator("#tab-scrobble-map canvas")).toBeVisible();
+  const rail = page.getByRole("navigation", { name: "Listening views" });
+  const selected = rail.getByRole("button", { name: "Scrobble map" });
+  await expect(selected).toHaveAttribute("aria-current", "page");
+  await expect(page.locator("#timezone")).toHaveValue("UTC");
+
+  for (const width of [1440, 1024, 768, 390, 320]) {
+    await page.setViewportSize({ width, height: 900 });
+    await expect
+      .poll(() =>
+        rail.evaluate((nav) => {
+          const current = nav.querySelector('[aria-current="page"]');
+          const railBounds = nav.getBoundingClientRect();
+          const currentBounds = current.getBoundingClientRect();
+          const tabRows = new Set(
+            [...nav.children].map((tab) => tab.offsetTop),
+          );
+          const headerRows = new Set(
+            [...document.querySelectorAll(".header-actions > *")].map(
+              (control) => control.offsetTop,
+            ),
+          );
+          return {
+            pageFits: document.documentElement.scrollWidth <= innerWidth,
+            tabVisible:
+              currentBounds.left >= railBounds.left &&
+              currentBounds.right <= railBounds.right,
+            tabRows: tabRows.size,
+            headerRows: headerRows.size,
+          };
+        }),
+      )
+      .toEqual({ pageFits: true, tabVisible: true, tabRows: 1, headerRows: 1 });
+  }
+});
+
 test("artist search applies a visible filter and racing date requests settle correctly", async ({
   page,
 }) => {
