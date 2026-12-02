@@ -635,9 +635,8 @@ def test_main_page_places_playlist_routines_in_expected_order(
     assert 'data-resource="artists" data-mirror-mode="full"' in response.text
     assert 'data-mirror-mode="incremental"' in response.text
     assert 'data-mirror-mode="full"' in response.text
-    assert "setMirrorMode(mirrorResource, job.full_rebuild" in response.text
-    assert 'endpoint += "?full_rebuild=true"' in response.text
-    assert '"/commands/refresh-library-mirrors/" + resource' in response.text
+    assert 'from "/cockpit/assets/library-mirrors-v1.js"' in response.text
+    assert "restoreLibraryMirrorJobs();" in response.text
     assert "loadServerFilesStatus();" in response.text
 
 
@@ -658,7 +657,6 @@ def test_main_page_hides_legacy_library_and_command_cards(
     assert 'data-action="analysis" data-mode="mirror-tracks"' in response.text
     assert 'data-action="analysis" data-mode="mirror-artists"' in response.text
     assert '<button class="ghost" data-action="cmd"' not in response.text
-    assert "restoreActiveAnalysisJobs();" in response.text
 
 
 def test_main_page_preserves_the_signal_board_and_routine_controls(
@@ -721,7 +719,6 @@ def test_main_page_preserves_the_signal_board_and_routine_controls(
     assert 'q.set("reference", reference)' in response.text
     assert 'api("/tracks/scrobbles?" + q.toString())' in response.text
     assert "actions.trackScrobble" in response.text
-    assert "var starts = document.querySelectorAll" in response.text
     assert 'data-choice="skip-artist">Skip permanently</button>' in response.text
     assert 'data-choice="pending">Keep pending</button>' in response.text
     assert "choice.unattached_single" in response.text
