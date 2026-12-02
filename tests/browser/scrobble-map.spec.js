@@ -57,6 +57,10 @@ test("the density cell and its keyboard equivalent open the same scoped records"
   await expect(page.locator("#records-page")).toContainText("1 results");
   await page.locator("#close-detail").click();
 
+  const density = (await download(page, "Export map CSV")).toString("utf8");
+  expect(density).toContain('"Calendar grain","day"');
+  expect(density).toContain('"2023-01-01","2023-01-01","12","1"');
+  expect(density).toContain('"Scope","Every populated cell;');
   await page.getByLabel("Individual plays").check();
   const series = await chart.evaluate(
     (node) => window.echarts.getInstanceByDom(node).getOption().series[0],

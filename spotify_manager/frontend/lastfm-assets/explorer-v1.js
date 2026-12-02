@@ -1,5 +1,4 @@
 import {
-  formatMapPeriod,
   lastYearStart,
   listeningViews,
   localDay,
@@ -10,6 +9,8 @@ import {
 } from "./selection-v1.js?v=2";
 import * as charts from "./charts-v1.js?v=12";
 import { ListeningDetails } from "./listening-details-v1.js";
+import * as overview from "./overview-v1.js";
+import * as scrobbleMap from "./scrobble-map-v1.js";
 import * as library from "./library-v1.js?v=15";
 import * as playlist from "./playlist-preview-v1.js?v=20";
 import * as rediscovery from "./rediscovery-v1.js?v=19";
@@ -26,7 +27,6 @@ import {
   exportCSV,
   number,
   percent,
-  rankingTable,
   recordedTime,
   renderTable,
   returnRate,
@@ -34,15 +34,6 @@ import {
 
 const $ = (id) => document.getElementById(id);
 const parameters = new URLSearchParams(location.search);
-const weekdays = [
-  "Monday",
-  "Tuesday",
-  "Wednesday",
-  "Thursday",
-  "Friday",
-  "Saturday",
-  "Sunday",
-];
 const state = {
   password: localStorage.getItem("sm_pw") || "",
   authenticated: false,
@@ -1106,7 +1097,7 @@ function renderChips() {
     container.append(button);
   }
   if (state.weekday !== null || state.hour !== null) {
-    const label = `${state.weekday !== null ? weekdays[state.weekday] : "Every day"}${state.hour !== null ? ` · ${String(state.hour).padStart(2, "0")}:00` : ""}`;
+    const label = `${state.weekday !== null ? overview.weekdays[state.weekday] : "Every day"}${state.hour !== null ? ` · ${String(state.hour).padStart(2, "0")}:00` : ""}`;
     const button = element("button", `${label} ×`, "chip");
     button.type = "button";
     button.addEventListener("click", () => {
@@ -1161,8 +1152,7 @@ function clearResults() {
   document
     .querySelectorAll(".table-scroll")
     .forEach((node) => node.replaceChildren());
-  for (const metric of ["plays", "artists", "tracks", "albums", "days"])
-    $("metric-" + metric).textContent = "—";
+  overview.clearMetrics();
 }
 
 async function loadSelection(recoverVersion = true) {
@@ -1203,7 +1193,10 @@ async function loadSelection(recoverVersion = true) {
   try {
     const tasks = [analytics("overview")];
     if (state.tab === "overview")
-      tasks.push(analytics("activity"), analytics("rankings", rankingQuery()));
+      tasks.push(
+        analytics("activity"),
+        analytics("rankings", overview.rankingQuery(state.rankingPage)),
+      );
     if (state.tab === "taste")
       tasks.push(
         analytics("evolution", { grain: $("grain").value }),
@@ -1227,7 +1220,7 @@ async function loadSelection(recoverVersion = true) {
     if (state.tab === "scrobble-map") tasks.push(analytics("scrobble-map"));
     const results = await Promise.all(tasks);
     if (revision !== state.revision) return;
-    renderOverview(results[0]);
+    overview.renderMetrics(results[0]);
     renderView(results.slice(1));
     if (state.tab === "sessions" && state.selectedSession !== null)
       await loadSessionRecords();
@@ -1257,99 +1250,16 @@ async function loadSelection(recoverVersion = true) {
   }
 }
 
-function renderOverview(data) {
-  state.data.overview = data;
-  const values = {
-    plays: data.counts.scrobbles,
-    artists: data.counts.artists,
-    tracks: data.counts.tracks,
-    albums: data.counts.albums,
-    days: data.counts.active_days,
-  };
-  for (const [name, value] of Object.entries(values))
-    $("metric-" + name).textContent = number(value);
-  $("metric-average").textContent =
-    `${data.per_calendar_day.toFixed(1)} / calendar day`;
-  $("metric-active-average").textContent =
-    `${data.per_active_day.toFixed(1)} / active day`;
-  $("metric-missing").textContent =
-    `${number(data.counts.missing_album)} plays lack an album`;
-}
-
-function renderScrobbleMap(data, ctx) {
-  const points = $("scrobble-map-points");
-  points.disabled = !data.points?.length;
-  if (points.disabled) points.checked = false;
-  $("scrobble-map-mode-note").textContent =
-    points.disabled && data.plays
-      ? "Choose up to 31 days and 5,000 plays to see individual scrobbles."
-      : "";
-  charts.scrobbleMap(data, ctx, points.checked);
-  const observed = data.observed_from
-    ? `Published history spans ${data.observed_from} → ${data.observed_through}.`
-    : "The published history has no recorded plays.";
-  $("scrobble-map-summary").textContent =
-    `${number(data.plays)} recorded plays · ${number(data.periods.length)} ${data.grain} columns · ${ctx.timezone}. ${observed}`;
-  const periods = $("scrobble-map-period");
-  periods.replaceChildren(
-    ...data.periods.map(
-      (period, index) => new Option(formatMapPeriod(period), index),
-    ),
-  );
-  periods.value = data.cells.at(-1)?.period ?? data.periods.length - 1;
-  renderScrobbleHours();
-}
-
-function renderScrobbleHours() {
-  const data = state.data.scrobbleMap;
-  if (!data) return;
-  const index = Number($("scrobble-map-period").value);
-  const period = data.periods[index];
-  if (!period) return;
-  const outside =
-    !data.observed_from ||
-    period.end < data.observed_from ||
-    period.start > data.observed_through;
-  $("scrobble-map-period-note").textContent = outside
-    ? "This period is outside the published history."
-    : "Hours without a linked count have no matching plays in this period.";
-  const byHour = new Map(
-    data.cells
-      .filter((cell) => cell.period === index)
-      .map((cell) => [cell.hour, cell.plays]),
-  );
-  const rows = Array.from({ length: 24 }, (_, hour) => {
-    const time = String(hour).padStart(2, "0") + ":00";
-    const count = byHour.get(hour);
-    if (!count) return [time, outside ? "—" : "0"];
-    const button = element("button", number(count), "small-button");
-    button.type = "button";
-    button.setAttribute(
-      "aria-label",
-      `View ${number(count)} recorded plays at ${time}`,
-    );
-    button.addEventListener("click", () => openScrobbleMapCell(index, hour));
-    return [time, button];
-  });
-  renderTable("scrobble-map-hours", ["Local hour", "Recorded plays"], rows);
-}
-
 function openScrobbleMapCell(index, hour) {
-  const period = state.data.scrobbleMap?.periods[index];
-  if (!period) return;
-  const select = $("scrobble-map-period");
-  if (Number(select.value) !== index) {
-    select.value = index;
-    renderScrobbleHours();
-  }
-  details.openRecords({ from: period.start, to: period.end, hour });
+  const scope = scrobbleMap.scopeForCell(state.data.scrobbleMap, index, hour);
+  if (scope) details.openRecords(scope);
 }
 
 function renderView(results) {
   const ctx = context();
   if (state.tab === "scrobble-map") {
     state.data.scrobbleMap = results[0];
-    renderScrobbleMap(results[0], ctx);
+    scrobbleMap.render(results[0], ctx);
   }
   if (state.tab === "sessions") {
     state.data.sessions = results[0];
@@ -1397,12 +1307,7 @@ function renderView(results) {
   if (state.tab === "overview") {
     state.data.activity = results[0];
     state.data.rankings = results[1];
-    calendarYears();
-    renderCalendar();
-    renderRhythm();
-    charts.rankings(results[1], $("rank-kind").value, ctx);
-    rankingTable("rankings-table", results[1], $("rank-kind").value);
-    pageControls("rank", results[1]);
+    overview.render(results[0], results[1], ctx);
   }
   if (state.tab === "taste") {
     state.data.evolution = results[0];
@@ -1577,69 +1482,6 @@ async function selectPeriod(start, end) {
   charts.clearCharts();
   await loadSelection();
   await details.openRecords();
-}
-
-function calendarYears() {
-  const old = $("calendar-year").value;
-  const years = [
-    ...new Set(state.data.activity.days.map((item) => item.day.slice(0, 4))),
-  ].reverse();
-  $("calendar-year").replaceChildren(
-    ...years.map((year) => new Option(year, year)),
-  );
-  if (years.includes(old)) $("calendar-year").value = old;
-}
-
-function renderCalendar() {
-  if (!state.data.activity) return;
-  const year = $("calendar-year").value;
-  charts.calendar(state.data.activity, year, context());
-  const rows = state.data.activity.days
-    .filter((item) => item.day.startsWith(year))
-    .map((item) => {
-      const button = element("button", item.day, "entity-button");
-      button.type = "button";
-      button.disabled = !item.covered;
-      button.dataset.day = item.day;
-      return [
-        button,
-        number(item.plays),
-        item.covered
-          ? item.partial
-            ? "Partial boundary day"
-            : "Inside observed range"
-          : "Outside observed range",
-      ];
-    });
-  renderTable("calendar-table", ["Date", "Recorded plays", "Coverage"], rows);
-}
-
-function renderRhythm() {
-  if (!state.data.activity) return;
-  charts.rhythm(state.data.activity, $("rhythm-mode").value, context());
-  renderTable(
-    "rhythm-table",
-    [
-      "Weekday",
-      "Local hour",
-      "Recorded plays",
-      "Covered hours",
-      "Plays / covered hour",
-    ],
-    state.data.activity.hours.map((item) => {
-      const button = element("button", weekdays[item.weekday], "entity-button");
-      button.type = "button";
-      button.dataset.weekday = item.weekday;
-      button.dataset.hour = item.hour;
-      return [
-        button,
-        `${String(item.hour).padStart(2, "0")}:00`,
-        number(item.plays),
-        item.occurrences.toFixed(2),
-        item.average.toFixed(2),
-      ];
-    }),
-  );
 }
 
 function renderTasteTables() {
@@ -1821,29 +1663,12 @@ async function exportSessions(kind) {
   }
 }
 
-function rankingQuery() {
-  return {
-    kind: $("rank-kind").value,
-    q: $("rank-search").value,
-    page: state.rankingPage,
-    order: $("rank-order").value,
-  };
-}
-
 function rediscoveryQuery() {
   return {
     kind: $("rediscovery-kind").value,
     minimum_plays: $("minimum-plays").value,
     minimum_gap: $("minimum-gap").value,
   };
-}
-
-function pageControls(prefix, data) {
-  const last = Math.max(1, Math.ceil(data.total / data.limit));
-  $(prefix + "-page").textContent =
-    `Page ${number(data.page)} of ${number(last)} · ${number(data.total)} results`;
-  $(prefix + "-previous").disabled = data.page <= 1;
-  $(prefix + "-next").disabled = data.page >= last;
 }
 
 function applyDetailArtist(key, name) {
@@ -1872,30 +1697,16 @@ function selectRhythm(weekday, hour) {
 
 function exportData(name) {
   const data = state.data;
+  if (name === "calendar")
+    return overview.exportCalendar(data.activity, context());
+  if (name === "rhythm") return overview.exportRhythm(data.activity, context());
+  if (name === "rankings")
+    return overview.exportRankings(data.rankings, context());
+  if (name === "scrobble-map")
+    return scrobbleMap.exportMap(data.scrobbleMap, context());
+
   let headers = [],
     rows = [];
-  if (name === "scrobble-map" && data.scrobbleMap) {
-    const map = data.scrobbleMap;
-    if ($("scrobble-map-points").checked) {
-      headers = ["Local date", "Local time", "Recorded timestamp UTC"];
-      rows = map.points.map((point) => [
-        map.periods[point.period].start,
-        new Date(point.local_ms).toISOString().slice(11, 23),
-        new Date(point.timestamp_ms).toISOString(),
-      ]);
-    } else {
-      headers = [
-        "Period from",
-        "Period through",
-        "Local hour",
-        "Recorded plays",
-      ];
-      rows = map.cells.map((cell) => {
-        const { start, end } = map.periods[cell.period];
-        return [start, end, cell.hour, cell.plays];
-      });
-    }
-  }
   if (name === "origins" && data.origins?.items) {
     headers = [
       "Reported code",
@@ -1949,46 +1760,6 @@ function exportData(name) {
       "Reviewed at (UTC)",
     ];
     rows = library.csv(data.library, context());
-  }
-  if (name === "calendar" && data.activity) {
-    headers = [
-      "Local date",
-      "Recorded plays",
-      "Inside source bounds",
-      "Partial boundary day",
-    ];
-    rows = data.activity.days.map((item) => [
-      item.day,
-      item.plays,
-      item.covered,
-      item.partial,
-    ]);
-  }
-  if (name === "rhythm" && data.activity) {
-    headers = [
-      "Weekday (Monday=0)",
-      "Local hour",
-      "Recorded plays",
-      "Covered hours",
-      "Plays per covered hour",
-    ];
-    rows = data.activity.hours.map((item) => [
-      item.weekday,
-      item.hour,
-      item.plays,
-      item.occurrences,
-      item.average,
-    ]);
-  }
-  if (name === "rankings" && data.rankings) {
-    headers = ["Name", "Artist", "Recorded plays", "Share", "Identity"];
-    rows = data.rankings.items.map((item) => [
-      item.name,
-      item.artist,
-      item.plays,
-      item.share,
-      item.key,
-    ]);
   }
   if (name === "evolution" && data.evolution) {
     headers = ["Period", ...data.evolution.series.map((item) => item.name)];
@@ -2119,16 +1890,6 @@ function exportData(name) {
   }
   if (headers.length) {
     const ctx = context();
-    if (name === "scrobble-map")
-      ctx.notes = [
-        ["Calendar grain", data.scrobbleMap.grain],
-        [
-          "Scope",
-          $("scrobble-map-points").checked
-            ? "One row per recorded play"
-            : "Every populated cell; blank cells have no matching recorded plays",
-        ],
-      ];
     if (["origins", "origin-artists"].includes(name)) {
       ctx.notes = origins.notes(data.origins);
       if (name === "origin-artists")
@@ -2323,7 +2084,9 @@ $("rank-next").addEventListener("click", () => {
   state.rankingPage++;
   loadSelection();
 });
-$("calendar-year").addEventListener("change", renderCalendar);
+$("calendar-year").addEventListener("change", () =>
+  overview.renderCalendar(state.data.activity, context()),
+);
 $("era-grouped").addEventListener("change", () => {
   state.eraGrouped = $("era-grouped").checked;
   renderEraView();
@@ -2351,7 +2114,9 @@ $("era-revisit").addEventListener("click", () => {
   rediscovery.configureDates();
   document.querySelector('[data-tab="rediscovery"]').click();
 });
-$("rhythm-mode").addEventListener("change", renderRhythm);
+$("rhythm-mode").addEventListener("change", () =>
+  overview.renderRhythm(state.data.activity, context()),
+);
 $("grain").addEventListener("change", () => loadSelection());
 $("evolution-mode").addEventListener("change", () => {
   if (state.data.evolution)
@@ -2594,15 +2359,12 @@ $("tag-next").addEventListener("click", () => {
   state.tagPage++;
   loadSelection();
 });
-$("scrobble-map-period").addEventListener("change", renderScrobbleHours);
-$("scrobble-map-points").addEventListener("change", (event) => {
-  if (state.data.scrobbleMap)
-    charts.scrobbleMap(
-      state.data.scrobbleMap,
-      context(),
-      event.currentTarget.checked,
-    );
-});
+$("scrobble-map-period").addEventListener("change", () =>
+  scrobbleMap.renderHours(state.data.scrobbleMap),
+);
+$("scrobble-map-points").addEventListener("change", () =>
+  scrobbleMap.renderMode(state.data.scrobbleMap, context()),
+);
 
 document.addEventListener("click", (event) => {
   if (!(event.target instanceof Element)) return;
