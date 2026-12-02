@@ -13,6 +13,10 @@ from spotify_manager.domain.annual_history import YearEntry
 from spotify_manager.interfaces.http.models.analysis import AnalysisJobLog
 from spotify_manager.interfaces.http.models.analysis import AnalysisJobResult
 from spotify_manager.interfaces.http.models.analysis import AnalysisResourceProgress
+from spotify_manager.interfaces.http.models.discography import DiscographyArtistResult
+from spotify_manager.interfaces.http.models.discography import DiscographyChoiceRequest
+from spotify_manager.interfaces.http.models.discography import DiscographyPendingChoice
+from spotify_manager.interfaces.http.models.discography import DiscographyReleaseOption
 from spotify_manager.interfaces.http.models.discovery import NewKidsChoiceRequest
 from spotify_manager.interfaces.http.models.discovery import NewKidsPendingChoice
 from spotify_manager.interfaces.http.models.discovery import NewKidsReleaseOption
@@ -104,6 +108,7 @@ BLAST_ARTISTS = "blast-from-the-past-artists"
 DAILY = "daily-mind-radio"
 ANNUAL = "new-year"
 FOUND_ART = "found-art"
+DISCOGRAPHY = "plan-discographies"
 NEW_KIDS = "flush-new-kids"
 NEW_WINE = "flush-new-wine"
 QUEUE_FILL = "fill-queue-from-lastfm"
@@ -116,12 +121,7 @@ REQUEUE = "flush-requeue-for-a-dream"
 PALACE = "fill-palace-of-memory"
 SAUVIGNON = "fill-sauvignon-from-lastfm"
 HISTORY = "update-scrobble-history"
-EMPTY_LISTS = frozenset(
-    {
-        "check-new-releases",
-        "plan-discographies",
-    }
-)
+EMPTY_LISTS = frozenset({"check-new-releases"})
 
 
 @dataclass
@@ -1708,6 +1708,184 @@ def _finish_queue_choice(job: BlastJobResult, decision: str) -> None:
     ]
 
 
+@router.post(f"/{DISCOGRAPHY}")
+async def start_discography(dry_run: bool = True) -> BlastJobResult:
+    """Open the synthetic artist mapping for a discography plan.
+
+    Args:
+        dry_run: Whether to complete without showing live removal choices.
+
+    Returns:
+        The new sample planner awaiting an artist mapping.
+
+    Raises:
+        HTTPException: Another sample plan is already active.
+    """
+    return _store_playlist(
+        DISCOGRAPHY,
+        BlastJobResult(
+            job_id="sample-discography",
+            command="plan_discographies",
+            dry_run=dry_run,
+            status="waiting",
+            detail="Map the sample discography artist",
+            discography_start_queue="Memory Lane",
+            discography_pending_choice=DiscographyPendingChoice(
+                kind="artist",
+                artist="Vesper Static",
+                artist_candidates=[
+                    SomethingOldArtistOption(
+                        spotify_id="sampleartist", name="Vesper Static"
+                    )
+                ],
+            ),
+        ),
+    )
+
+
+def _sample_discography_release(
+    identifier: str, name: str, *, saved: bool = False, linked: bool = False
+) -> DiscographyReleaseOption:
+    return DiscographyReleaseOption(
+        spotify_id=identifier,
+        name=name,
+        release_type="Album",
+        release_date="2024-10-31",
+        total_tracks=8,
+        saved=saved,
+        default=saved,
+        linked=linked,
+        artists=["Vesper Static"],
+    )
+
+
+def _sample_discography_review() -> DiscographyPendingChoice:
+    return DiscographyPendingChoice(
+        kind="release_review",
+        request_id="sample-review-1",
+        artist="Vesper Static",
+        queue="Memory Lane",
+        releases=[
+            _sample_discography_release("samplestudio", "Soft Relay", saved=True),
+            _sample_discography_release("samplelive", "Live at Dawn"),
+        ],
+        default_release_ids=["samplestudio"],
+        remaining_slots=2,
+    )
+
+
+def _sample_discography_selection(
+    pending: DiscographyPendingChoice, selected: list[str]
+) -> list[DiscographyReleaseOption]:
+    releases = {release.spotify_id: release for release in pending.releases}
+    if not set(selected).issubset(releases):
+        raise HTTPException(422, "Unknown sample discography release.")
+    return [releases[identifier] for identifier in selected]
+
+
+def _add_sample_discography_album(
+    pending: DiscographyPendingChoice, update: DiscographyChoiceRequest
+) -> DiscographyPendingChoice:
+    _sample_discography_selection(pending, update.release_ids)
+    if any(release.linked for release in pending.releases):
+        raise HTTPException(422, "The sample album was already added.")
+    if not update.album_references or any(
+        reference
+        not in {
+            "spotify:album:samplelinked",
+            "https://open.spotify.com/album/samplelinked",
+        }
+        for reference in update.album_references
+    ):
+        raise HTTPException(422, "Use the sample album URI spotify:album:samplelinked.")
+    releases = list(pending.releases)
+    releases.append(
+        _sample_discography_release("samplelinked", "Signals at Dawn", linked=True)
+    )
+    return pending.model_copy(
+        update={
+            "request_id": "sample-review-2",
+            "releases": releases,
+            "default_release_ids": list(
+                dict.fromkeys([*update.release_ids, "samplelinked"])
+            ),
+            "notices": ["Added sample album by link."],
+        }
+    )
+
+
+def _record_sample_discography(
+    job: BlastJobResult, releases: list[DiscographyReleaseOption]
+) -> None:
+    job.discography_total_releases = len(releases)
+    job.discography_days = len(releases) / 2
+    job.discography_next_queue = "Requeue"
+    if releases:
+        job.discography_results = [
+            DiscographyArtistResult(
+                spotify_id="sampleartist",
+                artist="Vesper Static",
+                queue="Memory Lane",
+                releases=len(releases),
+                days=len(releases) / 2,
+                release_names=[release.name for release in releases],
+                release_ids=[release.spotify_id for release in releases],
+            )
+        ]
+    if releases and not job.dry_run:
+        job.detail = "Confirm removal from the sample source queues"
+        job.discography_pending_choice = DiscographyPendingChoice(kind="confirm")
+        return
+    job.discography_pending_choice = None
+    job.status = "completed"
+    job.detail = "Sample discography plan finished"
+
+
+@router.post(f"/{DISCOGRAPHY}-jobs/{{job_id}}/choice")
+async def choose_discography(
+    job_id: str, update: DiscographyChoiceRequest
+) -> BlastJobResult:
+    """Apply a sample choice with the exact request identifier that displayed it.
+
+    Args:
+        job_id: Identifier of the active sample plan.
+        update: The original request containing a selection or album references.
+
+    Returns:
+        The next proposal or terminal plan outcome.
+
+    Raises:
+        HTTPException: The proposal or decision no longer matches the sample.
+    """
+    job = await playlist_job(DISCOGRAPHY, job_id)
+    pending = job.discography_pending_choice
+    if pending is None or update.request_id != pending.request_id:
+        raise HTTPException(409, "Discography proposal changed")
+    if update.choice == "quit":
+        return await cancel_playlist(DISCOGRAPHY, job_id)
+    if pending.kind == "artist" and update.choice == "sampleartist":
+        job.discography_pending_choice = _sample_discography_review()
+        job.detail = "Review the releases for Vesper Static"
+    elif pending.kind == "release_review" and update.choice == "add":
+        job.discography_pending_choice = _add_sample_discography_album(pending, update)
+    elif pending.kind == "release_review" and update.choice in {"select", "none"}:
+        selected = update.release_ids if update.choice == "select" else []
+        _record_sample_discography(
+            job, _sample_discography_selection(pending, selected)
+        )
+    elif pending.kind == "confirm" and update.choice in {"apply", "keep"}:
+        job.discography_pending_choice = None
+        job.status = "completed"
+        job.detail = (
+            "Sample markers kept"
+            if update.choice == "keep"
+            else "Sample markers removed"
+        )
+    else:
+        raise HTTPException(422, "Unknown sample discography decision.")
+    return job
+
+
 @router.get("/{route}-jobs")
 async def active_playlist_jobs(route: str) -> list[BlastJobResult]:
     """Return fixture activity for a known cockpit job family.
@@ -1729,6 +1907,7 @@ async def active_playlist_jobs(route: str) -> list[BlastJobResult]:
         DAILY,
         ANNUAL,
         FOUND_ART,
+        DISCOGRAPHY,
         NEW_KIDS,
         NEW_WINE,
         QUEUE_FILL,
@@ -1940,6 +2119,7 @@ async def cancel_playlist(route: str, job_id: str) -> BlastJobResult:
     job.requeue_pending_choice = None
     job.track_match_pending_choice = None
     job.new_kids_pending_choice = None
+    job.discography_pending_choice = None
     job.queue_pending_choice = None
     job.queue_3_pending_choice = None
     job.pending_choice = None

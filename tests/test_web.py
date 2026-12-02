@@ -193,10 +193,10 @@ def test_cockpit_exposes_shared_state_controls(client: TestClient) -> None:
 def test_discography_card_can_map_a_random_memory_lane_artist(
     client: TestClient,
 ) -> None:
-    response = client.get("/")
+    response = client.get("/cockpit/assets/discographies-v1.js")
 
     assert response.status_code == 200
-    assert 'choice.kind === "artist"' in response.text
+    assert 'case "artist":' in response.text
     assert "choice.artist_candidates || []" in response.text
     assert "from Last.fm to Spotify" in response.text
     assert 'data-action="discographyChoice"' in response.text
@@ -561,13 +561,8 @@ def test_main_page_places_playlist_routines_in_expected_order(
     assert "restoreActiveReleaseCheckJobs();" in response.text
     assert 'id="discographyDryRun" checked' in response.text
     assert 'data-action="startDiscography"' in response.text
-    assert 'data-action="submitDiscographyReleases"' in response.text
-    assert 'data-action="discographyChoice"' in response.text
-    assert '"/commands/plan-discographies-jobs/"' in response.text
-    assert "job.discography_pending_choice" in response.text
-    assert "previousReleaseIds" in response.text
-    assert "previousChoiceKey === choiceKey" in response.text
-    assert "restoreActiveDiscographyJobs();" in response.text
+    assert 'from "/cockpit/assets/discographies-v1.js"' in response.text
+    assert "discographyJob.restore();" in response.text
     assert 'id="newKidsDryRun" checked' in response.text
     assert 'data-action="startNewKids"' in response.text
     assert 'from "/cockpit/assets/album-discovery-v1.js"' in response.text

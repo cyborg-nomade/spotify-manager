@@ -857,6 +857,128 @@ test("The Queue previews Flush and can still stop a restored live flush in Flush
   await expect(flush).toBeEnabled();
 });
 
+test("Discographies keeps the draft mounted while progress updates and restores added albums", async ({
+  page,
+}) => {
+  await openCockpit(page);
+  const panel = page.locator("#discographyCard");
+  const dryRun = panel.getByLabel("Dry run", { exact: true });
+  const start = "/commands/plan-discographies";
+  await expect(dryRun).toBeChecked();
+  const launched = postedTo(page, start);
+  await panel.getByRole("button", { name: "Plan", exact: true }).click();
+  const launch = await launched;
+  expect(new URL(launch.url()).searchParams.get("dry_run")).toBe("true");
+  const { job_id: jobId } = await (await launch.response()).json();
+  const job = `${start}-jobs/${jobId}`;
+  const matched = postedTo(page, job + "/choice");
+  const initialReview = page.waitForResponse(
+    (response) => new URL(response.url()).pathname === job && response.ok(),
+  );
+  await panel
+    .getByRole("button", { name: "Vesper Static", exact: true })
+    .click();
+  expect((await matched).postDataJSON()).toEqual({
+    choice: "sampleartist",
+    request_id: null,
+  });
+  await initialReview;
+
+  const studio = panel.locator('[data-discography-release-id="samplestudio"]');
+  const live = panel.locator('[data-discography-release-id="samplelive"]');
+  const links = panel.getByLabel("Spotify album links or URIs");
+  await expect(studio).toBeChecked();
+  await studio.uncheck();
+  await live.check();
+  const uri = "spotify:album:samplelinked";
+  await links.fill(uri);
+  await links.evaluate((field) => {
+    field.addEventListener("blur", () => {
+      field.dataset.draftBlurred = "true";
+    });
+  });
+  await page.route(`**${job}`, async (route) => {
+    const response = await route.fetch();
+    const snapshot = await response.json();
+    if (snapshot.discography_pending_choice?.request_id === "sample-review-1")
+      snapshot.detail = "Updated review progress while you edit";
+    await route.fulfill({ response, json: snapshot });
+  });
+  await expect(
+    panel.getByText("Updated review progress while you edit"),
+  ).toBeVisible();
+  await expect(links).toBeFocused();
+  await expect(links).toHaveValue(uri);
+  await expect(links).not.toHaveAttribute("data-draft-blurred", "true");
+  await expect(live).toBeChecked();
+  await expect(studio).not.toBeChecked();
+
+  const added = postedTo(page, job + "/choice");
+  await panel.getByRole("button", { name: "Add albums" }).click();
+  expect((await added).postDataJSON()).toEqual({
+    choice: "add",
+    release_ids: ["samplelive"],
+    album_references: [uri],
+    request_id: "sample-review-1",
+  });
+  const linked = panel.locator('[data-discography-release-id="samplelinked"]');
+  await expect(linked).toBeChecked();
+  await expect(panel.getByText("Added sample album by link.")).toBeVisible();
+  await page.reload();
+  await expect(linked).toBeChecked();
+  await expect(live).toBeChecked();
+  await expect(studio).not.toBeChecked();
+  await expect(panel.getByText("2 selected · 1 day")).toBeVisible();
+  const submitted = postedTo(page, job + "/choice");
+  await panel.getByRole("button", { name: "Use selected releases" }).click();
+  expect((await submitted).postDataJSON()).toEqual({
+    choice: "select",
+    release_ids: ["samplelive", "samplelinked"],
+    request_id: "sample-review-2",
+  });
+  await expect(
+    panel.getByText("Sample discography plan finished"),
+  ).toBeVisible();
+  await expect(
+    panel.getByRole("link", { name: "Signals at Dawn" }),
+  ).toHaveAttribute("href", "https://open.spotify.com/album/samplelinked");
+});
+
+test("Discographies restores the live marker decision and can keep the markers", async ({
+  page,
+}) => {
+  await openCockpit(page);
+  const panel = page.locator("#discographyCard");
+  await panel.getByLabel("Dry run", { exact: true }).uncheck();
+  const start = "/commands/plan-discographies";
+  const launched = postedTo(page, start);
+  await panel.getByRole("button", { name: "Plan", exact: true }).click();
+  const launch = await launched;
+  expect(new URL(launch.url()).searchParams.get("dry_run")).toBe("false");
+  const { job_id: jobId } = await (await launch.response()).json();
+  await panel
+    .getByRole("button", { name: "Vesper Static", exact: true })
+    .click();
+  await panel.getByRole("button", { name: "Use selected releases" }).click();
+  await expect(
+    panel.getByRole("button", { name: "Remove artists" }),
+  ).toBeVisible();
+  await page.reload();
+  await expect(
+    panel.getByRole("button", { name: "Remove artists" }),
+  ).toBeVisible();
+  const kept = postedTo(page, `${start}-jobs/${jobId}/choice`);
+  await panel.getByRole("button", { name: "Keep markers" }).click();
+  expect((await kept).postDataJSON()).toEqual({
+    choice: "keep",
+    request_id: null,
+  });
+  await expect(panel.getByText("Sample markers kept")).toBeVisible();
+  await expect(
+    panel.getByRole("button", { name: "Plan", exact: true }),
+  ).toBeEnabled();
+});
+
 test("annual routines reconnect to the same match and retain open rankings during refresh", async ({
   page,
 }) => {
