@@ -85,6 +85,10 @@ def test_listening_shell_and_exact_assets_are_open_but_analytics_are_protected(
     assert selection.status_code == 200 and "persistSelection" in selection.text
     details = client.get("/lastfm/assets/listening-details-v1.js")
     assert details.status_code == 200 and "ListeningDetails" in details.text
+    overview = client.get("/lastfm/assets/overview-v1.js")
+    assert overview.status_code == 200 and "renderCalendar" in overview.text
+    scrobble_map = client.get("/lastfm/assets/scrobble-map-v1.js")
+    assert scrobble_map.status_code == 200 and "scopeForCell" in scrobble_map.text
     eras = client.get("/lastfm/assets/eras-v1.js")
     assert eras.status_code == 200 and "groupedEraOrder" in eras.text
     assert client.get("/lastfm/assets/echarts-6.0.0.min.js").status_code == 200
@@ -100,6 +104,8 @@ def test_listening_shell_and_exact_assets_are_open_but_analytics_are_protected(
         ("/lastfm/assets/explorer-v1.js?v=2", "no-cache"),
         ("/lastfm/assets/selection-v1.js", "no-cache"),
         ("/lastfm/assets/listening-details-v1.js", "no-cache"),
+        ("/lastfm/assets/overview-v1.js", "no-cache"),
+        ("/lastfm/assets/scrobble-map-v1.js", "no-cache"),
         ("/lastfm/assets/charts-v1.js?v=2", "no-cache"),
         ("/lastfm/assets/tables-v1.js?v=2", "no-cache"),
         ("/lastfm/assets/eras-v1.js?v=2", "no-cache"),

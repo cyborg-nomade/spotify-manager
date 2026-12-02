@@ -263,6 +263,37 @@ test("calendar and rhythm selections expose their underlying records", async ({
   await expect(page.locator("#filter-chips")).not.toContainText("Monday");
 });
 
+test("overview CSV files retain the applied dates when the calendar displays one year", async ({
+  page,
+}) => {
+  await unlock(page);
+  await allTime(page);
+  const from = await page.locator("#from").inputValue();
+  const to = await page.locator("#to").inputValue();
+  await page.locator("#calendar-year").selectOption("2023");
+  await page.getByText("Calendar data", { exact: false }).click();
+  await page.getByText("Weekly rhythm data", { exact: true }).click();
+
+  const views = [
+    ["calendar", '"Local date","Recorded plays"', `"${to}","`],
+    ["rhythm", '"Weekday (Monday=0)","Local hour"', '"6","23",'],
+    ["rankings", '"Name","Artist","Recorded plays"', '"Alpha",'],
+  ];
+  for (const [view, columns, row] of views) {
+    const pending = page.waitForEvent("download");
+    await page.locator(`[data-csv="${view}"]`).click();
+    const file = await pending;
+    expect(file.suggestedFilename()).toBe(
+      `listening-${view}-${from}-${to}.csv`,
+    );
+    const csv = await readFile(await file.path(), "utf8");
+    expect(csv).toContain(`"From","${from}"`);
+    expect(csv).toContain(`"Through","${to}"`);
+    expect(csv).toContain(columns);
+    expect(csv).toContain(row);
+  }
+});
+
 test("PNG and CSV exports include data and safe music names", async ({
   page,
 }) => {
