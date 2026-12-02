@@ -73,11 +73,16 @@ def test_listening_shell_and_exact_assets_are_open_but_analytics_are_protected(
     assert "/lastfm/assets/explorer-v1.js" in OPEN_PATHS
     assert "/lastfm/analytics/status" not in OPEN_PATHS
     assert "/lastfm/analytics/overview" not in OPEN_PATHS
-    assert client.get("/lastfm").status_code == 200
+    shell = client.get("/lastfm")
+    assert shell.status_code == 200
+    design = 'href="/cockpit/assets/design-v1.css"'
+    assert design in shell.text and design in client.get("/").text
     assert client.get("/lastfm/").status_code == 200
     assert 'href="/lastfm"' in client.get("/").text
     script = client.get("/lastfm/assets/explorer-v1.js")
     assert script.status_code == 200 and "loadSelection" in script.text
+    selection = client.get("/lastfm/assets/selection-v1.js")
+    assert selection.status_code == 200 and "persistSelection" in selection.text
     eras = client.get("/lastfm/assets/eras-v1.js")
     assert eras.status_code == 200 and "groupedEraOrder" in eras.text
     assert client.get("/lastfm/assets/echarts-6.0.0.min.js").status_code == 200
@@ -89,7 +94,9 @@ def test_listening_shell_and_exact_assets_are_open_but_analytics_are_protected(
     [
         ("/lastfm", "no-cache"),
         ("/lastfm/", "no-cache"),
+        ("/cockpit/assets/design-v1.css", "no-cache"),
         ("/lastfm/assets/explorer-v1.js?v=2", "no-cache"),
+        ("/lastfm/assets/selection-v1.js", "no-cache"),
         ("/lastfm/assets/charts-v1.js?v=2", "no-cache"),
         ("/lastfm/assets/tables-v1.js?v=2", "no-cache"),
         ("/lastfm/assets/eras-v1.js?v=2", "no-cache"),

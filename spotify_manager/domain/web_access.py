@@ -8,6 +8,7 @@ COCKPIT_ASSETS = frozenset(
     {
         "cockpit-v1.css",
         "shell-v1.css",
+        "design-v1.css",
         "requests-v1.js",
         "ui-v1.js",
         "playlist-job-v1.js",
@@ -40,6 +41,7 @@ COCKPIT_ASSETS = frozenset(
 LISTENING_ASSETS = frozenset(
     {
         "explorer-v1.js",
+        "selection-v1.js",
         "charts-v1.js",
         "eras-v1.js",
         "library-v1.js",
