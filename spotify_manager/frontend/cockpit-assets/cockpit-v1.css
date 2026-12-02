@@ -945,8 +945,6 @@ details.commands[open] summary::after {
 .palace-settings > .analysis-actions input {
   flex-basis: 7rem;
 }
-#palaceOfMemoryCard:has(.settings-trigger:hover) .palace-settings,
-#palaceOfMemoryCard:has(.settings-trigger:focus-visible) .palace-settings,
 #palaceOfMemoryCard.settings-open .palace-settings {
   display: grid;
 }
@@ -956,17 +954,20 @@ details.commands[open] summary::after {
   padding-top: 6px;
 }
 .terminal-trigger[aria-pressed="true"],
-.settings-trigger[aria-pressed="true"] {
+.settings-trigger[aria-expanded="true"] {
   color: var(--on-selected);
   --button-face: var(--face-selected);
 }
-.card:has(.terminal-trigger:hover) .analysis-log,
-.card:has(.terminal-trigger:focus-visible) .analysis-log,
-.card.terminal-open .analysis-log,
-.signal-file-group:has(.terminal-trigger:hover) .analysis-log,
-.signal-file-group:has(.terminal-trigger:focus-visible) .analysis-log,
-.signal-file-group.terminal-open .analysis-log {
+:is(.card, .signal-file-group).terminal-open .analysis-log {
   display: block;
+}
+@media (hover: hover) and (pointer: fine) {
+  :is(.card, .signal-file-group):has(
+      .terminal-trigger:is(:hover, :focus-visible)
+    )
+    .analysis-log {
+    display: block;
+  }
 }
 .meter > span.indeterminate {
   width: 32%;

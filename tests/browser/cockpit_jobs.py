@@ -6,6 +6,7 @@ from typing import Literal
 
 from fastapi import APIRouter
 from fastapi import HTTPException
+from fastapi import Query
 from fastapi import Request
 
 from spotify_manager.domain.annual_history import YearEntry
@@ -25,6 +26,8 @@ from spotify_manager.interfaces.http.models.discovery import Queue3PendingChoice
 from spotify_manager.interfaces.http.models.discovery import Queue3ReleaseOption
 from spotify_manager.interfaces.http.models.discovery import Queue3TrackResult
 from spotify_manager.interfaces.http.models.jobs import BlastJobResult
+from spotify_manager.interfaces.http.models.palace import PalaceAlbumRefreshResult
+from spotify_manager.interfaces.http.models.palace import PalaceAlbumSelectionResult
 from spotify_manager.interfaces.http.models.recommendations import (
     FoundArtSelectionResult,
 )
@@ -93,11 +96,11 @@ QUEUE_3 = "flush-queue-3"
 SLOW_LISTENING = "flush-slow-listening"
 SOMETHING_OLD = "something-old"
 REQUEUE = "flush-requeue-for-a-dream"
+PALACE = "fill-palace-of-memory"
 HISTORY = "update-scrobble-history"
 EMPTY_LISTS = frozenset(
     {
         "check-new-releases",
-        "fill-palace-of-memory",
         "fill-queue-from-lastfm",
         "fill-sauvignon-from-lastfm",
         "flush-queue",
@@ -1219,6 +1222,117 @@ async def start_requeue(dry_run: bool) -> BlastJobResult:
     )
 
 
+@router.post(f"/{PALACE}", status_code=202)
+async def start_palace(
+    dry_run: bool = True,
+    alphabetical_start: str | None = None,
+    set_alphabetical_cursor: int | None = Query(default=None, ge=1),
+) -> BlastJobResult:
+    """Start a sample Palace fill or cursor-only change.
+
+    Args:
+        dry_run: Whether to preview the fill.
+        alphabetical_start: An optional run-only starting album or position.
+        set_alphabetical_cursor: A one-based position for the cursor-only action.
+
+    Returns:
+        A job with an album match or the completed cursor result.
+
+    Raises:
+        HTTPException: The sample options conflict or a Palace job is active.
+    """
+    if set_alphabetical_cursor is None:
+        return _store_playlist(PALACE, _sample_palace_fill(dry_run, alphabetical_start))
+    if dry_run or alphabetical_start:
+        raise HTTPException(400, "The cursor-only action has conflicting options.")
+    return _store_playlist(PALACE, _sample_palace_cursor(set_alphabetical_cursor))
+
+
+def _sample_palace_cursor(position: int) -> BlastJobResult:
+    return BlastJobResult(
+        job_id="sample-palace",
+        command="fill_palace_of_memory",
+        status="completed",
+        detail="Sample Palace cursor updated",
+        palace_cursor_only=True,
+        palace_alphabetical_reference=str(position),
+        palace_alphabetical_next_index=position - 1,
+        palace_next_album_artist="Vesper Static",
+        palace_next_album="Soft Relay",
+    )
+
+
+def _sample_palace_fill(dry_run: bool, reference: str | None) -> BlastJobResult:
+    return BlastJobResult(
+        job_id="sample-palace",
+        command="fill_palace_of_memory",
+        status="waiting",
+        detail="Review the sample Palace album match",
+        dry_run=dry_run,
+        palace_alphabetical_reference=reference,
+        palace_alphabetical_cursor_overridden=bool(reference),
+        palace_album_refresh=PalaceAlbumRefreshResult(
+            previous=80, current=81, added=1, removed=0, skipped=0, persisted=False
+        ),
+        track_match_pending_choice=_sample_palace_match(),
+    )
+
+
+def _sample_palace_match() -> TrackMatchPendingChoice:
+    match = _annual_match()
+    match.request_id = "sample-palace-album"
+    match.albums[0].spotify_id = "sample-palace-release"
+    match.albums[0].url = "https://open.spotify.com/album/sample-palace-release"
+    return match
+
+
+@router.post(f"/{PALACE}-jobs/{{job_id}}/match")
+async def match_palace(job_id: str, update: TrackMatchChoiceRequest) -> BlastJobResult:
+    """Apply the exact sample Spotify album choice.
+
+    Args:
+        job_id: Identifier received at launch.
+        update: The observed request ID and selected album or empty choice.
+
+    Returns:
+        The completed sample Palace result.
+
+    Raises:
+        HTTPException: The sample match has changed or the selection is unknown.
+    """
+    job = await playlist_job(PALACE, job_id)
+    pending = job.track_match_pending_choice
+    if not pending or pending.request_id != update.request_id:
+        raise HTTPException(409, "That sample Palace match is no longer active.")
+    if update.choice not in {"", pending.albums[0].spotify_id}:
+        raise HTTPException(422, "Unknown sample Palace album.")
+    _finish_sample_palace(job, selected=bool(update.choice))
+    return job
+
+
+def _finish_sample_palace(job: BlastJobResult, *, selected: bool) -> None:
+    job.status = "completed"
+    job.detail = "Sample Palace review finished"
+    job.track_match_pending_choice = None
+    job.palace_alphabetical_start_index = 2
+    job.palace_alphabetical_next_index = 3
+    job.playlist_length_before = 8
+    job.playlist_length_after = 8 + int(selected)
+    job.palace_results = [
+        PalaceAlbumSelectionResult(
+            source="history",
+            selected_date="2017-05-04",
+            history_position=1,
+            albums_on_date=2,
+            artist="Vesper Static",
+            album="Soft Relay",
+            spotify_album="Soft Relay" if selected else None,
+            first_track="Clear Frequencies" if selected else None,
+            action="added" if selected else "no match",
+        )
+    ]
+
+
 @router.post(f"/{HISTORY}")
 async def start_history(
     request: Request, dry_run: bool, full_rebuild: bool
@@ -1276,6 +1390,7 @@ async def active_playlist_jobs(route: str) -> list[BlastJobResult]:
         SLOW_LISTENING,
         SOMETHING_OLD,
         REQUEUE,
+        PALACE,
         HISTORY,
     }:
         raise HTTPException(404, "Unknown sample job family.")

@@ -182,6 +182,39 @@ test("desktop cockpit columns stay aligned when annual progress expands", async 
 test.describe("touch controls", () => {
   test.use({ hasTouch: true, viewport: { width: 390, height: 844 } });
 
+  test("terminal buttons toggle their logs on touch even when the pointer stays over them", async ({
+    page,
+  }) => {
+    await openCockpit(page);
+    expect(await page.evaluate(() => matchMedia("(hover: none)").matches)).toBe(
+      true,
+    );
+    for (const [selector, action] of [
+      ['[data-mirror-resource="albums"]', "Sync"],
+      ["#foundArtCard", "Run"],
+    ]) {
+      const panel = page.locator(selector);
+      await panel.getByRole("button", { name: action, exact: true }).tap();
+      const terminal = panel.locator(".terminal-trigger");
+      const log = panel.getByRole("log", { includeHidden: true });
+      await expect(log).toHaveCount(1);
+      await terminal.hover();
+      await expect(log).toBeHidden();
+      await expect(terminal).toHaveAttribute("aria-pressed", "false");
+
+      await terminal.tap();
+      await expect(terminal).toHaveAttribute("aria-pressed", "true");
+      await expect(log).toBeVisible();
+      await page.mouse.move(0, 0);
+      await expect(log).toBeVisible();
+
+      await terminal.tap();
+      await terminal.hover();
+      await expect(terminal).toHaveAttribute("aria-pressed", "false");
+      await expect(log).toBeHidden();
+    }
+  });
+
   test("slim touch controls stay usable when an active sync is resized", async ({
     page,
   }) => {
@@ -217,6 +250,32 @@ test.describe("touch controls", () => {
       await expect(albums.getByRole("button", { name: "Stop" })).toBeVisible();
     }
   });
+});
+
+test("the desktop terminal can preview a log on hover and pin it with a click", async ({
+  page,
+}) => {
+  await openCockpit(page);
+  expect(
+    await page.evaluate(
+      () => matchMedia("(hover: hover) and (pointer: fine)").matches,
+    ),
+  ).toBe(true);
+  const albums = page.locator('[data-mirror-resource="albums"]');
+  await albums.getByRole("button", { name: "Sync", exact: true }).click();
+  const terminal = albums.locator(".terminal-trigger");
+  const log = albums.getByRole("log", { includeHidden: true });
+  await expect(log).toHaveCount(1);
+  await expect(log).toBeHidden();
+  await terminal.hover();
+  await expect(log).toBeVisible();
+  await expect(terminal).toHaveAttribute("aria-pressed", "false");
+  await page.mouse.move(0, 0);
+  await expect(log).toBeHidden();
+  await terminal.click();
+  await page.mouse.move(0, 0);
+  await expect(terminal).toHaveAttribute("aria-pressed", "true");
+  await expect(log).toBeVisible();
 });
 
 test("the password gate stays locked when the server is unreachable", async ({

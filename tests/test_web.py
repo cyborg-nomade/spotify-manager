@@ -620,10 +620,8 @@ def test_main_page_places_playlist_routines_in_expected_order(
     assert 'data-action="startPalaceOfMemory"' in response.text
     assert 'data-action="setPalaceOfMemoryCursor"' in response.text
     assert 'data-action="cancelPalaceOfMemory"' in response.text
-    assert '"/commands/fill-palace-of-memory-jobs/"' in response.text
-    assert "job.palace_results" in response.text
-    assert "job.palace_album_refresh" in response.text
-    assert "restoreActivePalaceOfMemoryJobs();" in response.text
+    assert 'from "/cockpit/assets/palace-v1.js"' in response.text
+    assert "palaceJob.restore();" in response.text
     assert "scrobbleHistoryDryRun" not in response.text
     assert 'aria-label="Last.fm history refresh mode"' in response.text
     assert 'data-resource="history" data-mirror-mode="incremental"' in response.text
