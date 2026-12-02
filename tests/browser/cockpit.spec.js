@@ -808,6 +808,133 @@ test("Found Art validates and restores a dry run, then applies the exact sample 
   await expect(dryRun).toBeEnabled();
 });
 
+test("Flush Mode pauses in the background and gates starts until a fresh status arrives", async ({
+  page,
+}) => {
+  await page.addInitScript(() => {
+    let visibility = "visible";
+    Object.defineProperty(document, "visibilityState", {
+      get: () => visibility,
+    });
+    window.setFlushReviewVisibility = (value) => {
+      visibility = value;
+      document.dispatchEvent(new Event("visibilitychange"));
+    };
+  });
+  await page.clock.install();
+  await openCockpit(page);
+  const status = page.locator("#flushModeState");
+  await expect(status).toHaveText("Normal");
+  const discoveryStarts = page.locator('[data-action="openGenreReveal"]');
+  await expect(discoveryStarts.nth(0)).toBeEnabled();
+  await expect(discoveryStarts.nth(1)).toBeEnabled();
+
+  let backgroundReads = 0;
+  page.on("request", (request) => {
+    if (new URL(request.url()).pathname === "/flush-mode") backgroundReads += 1;
+  });
+  await page.evaluate(() => window.setFlushReviewVisibility("hidden"));
+  const changed = await page.request.put("/flush-mode/control", {
+    ...credentials,
+    data: { control: "on" },
+  });
+  expect(changed.ok()).toBe(true);
+  await page.clock.runFor(15000);
+  expect(backgroundReads).toBe(0);
+
+  let releaseRead;
+  const held = new Promise((resolve) => {
+    releaseRead = resolve;
+  });
+  await page.route(
+    "**/flush-mode",
+    async (route) => {
+      await held;
+      await route.continue();
+    },
+    { times: 1 },
+  );
+  const refreshing = page.waitForRequest(
+    (request) => new URL(request.url()).pathname === "/flush-mode",
+    { timeout: 2000 },
+  );
+  await page.evaluate(() => window.setFlushReviewVisibility("visible"));
+  await refreshing;
+  await expect(status).toHaveText("Checking…");
+  await expect(discoveryStarts.nth(0)).toBeDisabled();
+  await expect(discoveryStarts.nth(1)).toBeDisabled();
+  releaseRead();
+  await expect(status).toHaveText("Active");
+  await expect(discoveryStarts.nth(0)).toBeDisabled();
+  await expect(discoveryStarts.nth(1)).toBeDisabled();
+  expect(backgroundReads).toBe(1);
+});
+
+test("Flush Mode cancels a pending status read when saving a manual override", async ({
+  page,
+}) => {
+  await page.clock.install();
+  await openCockpit(page);
+  const status = page.locator("#flushModeState");
+  await expect(status).toHaveText("Normal");
+  let releaseRead;
+  const heldRead = new Promise((resolve) => {
+    releaseRead = resolve;
+  });
+  await page.route(
+    "**/flush-mode",
+    async (route) => {
+      await heldRead;
+      await route.continue().catch(() => {});
+    },
+    { times: 1 },
+  );
+  const previousRead = page.waitForRequest(
+    (request) => new URL(request.url()).pathname === "/flush-mode",
+  );
+  await page.clock.runFor(5100);
+  const previous = await previousRead;
+  const cancelled = page.waitForEvent("requestfailed", {
+    predicate: (request) => request === previous,
+  });
+
+  let releaseOverride;
+  const held = new Promise((resolve) => {
+    releaseOverride = resolve;
+  });
+  await page.route(
+    "**/flush-mode/control",
+    async (route) => {
+      await held;
+      await route.continue();
+    },
+    { times: 1 },
+  );
+  const outgoing = page.waitForRequest(
+    (request) =>
+      new URL(request.url()).pathname === "/flush-mode/control" &&
+      request.method() === "PUT",
+  );
+  await page.getByRole("button", { name: "Force on", exact: true }).click();
+  expect((await outgoing).postDataJSON()).toEqual({ control: "on" });
+  await cancelled;
+  releaseRead();
+  await expect(page.getByRole("button", { name: "Check now" })).toBeDisabled();
+  await expect(
+    page.getByRole("button", { name: "Force off", exact: true }),
+  ).toBeDisabled();
+  releaseOverride();
+  await expect(status).toHaveText("Active");
+
+  const checked = postedTo(page, "/flush-mode/check");
+  await page.getByRole("button", { name: "Check now" }).click();
+  await checked;
+  await expect(status).toHaveText("Active");
+  await expect(
+    page.getByRole("button", { name: "Force on", exact: true }),
+  ).toHaveAttribute("aria-pressed", "true");
+});
+
 test("Found Art confirms live runs and stays cancellable when Flush Mode becomes active", async ({
   page,
 }) => {
