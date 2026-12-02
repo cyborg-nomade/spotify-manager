@@ -612,10 +612,8 @@ def test_main_page_places_playlist_routines_in_expected_order(
     assert 'id="requeueForADreamDryRun" checked' in response.text
     assert 'data-action="startRequeueForADream"' in response.text
     assert 'data-action="cancelRequeueForADream"' in response.text
-    assert '"/commands/flush-requeue-for-a-dream-jobs/"' in response.text
-    assert "job.requeue_target_release" in response.text
-    assert "job.requeue_target_track" in response.text
-    assert "restoreActiveRequeueForADreamJobs();" in response.text
+    assert 'from "/cockpit/assets/requeue-v1.js"' in response.text
+    assert "requeueJob.restore();" in response.text
     assert 'id="palaceOfMemoryDryRun" checked' in response.text
     assert 'id="palaceAlphabeticalStart"' in response.text
     assert 'id="palaceAlphabeticalCursor"' in response.text

@@ -694,6 +694,7 @@ test("annual routines require live confirmation and cancel the exact active job"
 
 test("Requeue requires live confirmation and reconnects to the exact pending album", async ({
   page,
+  request,
 }) => {
   await openCockpit(page);
   const panel = page.locator("#requeueForADreamCard");
@@ -720,7 +721,24 @@ test("Requeue requires live confirmation and reconnects to the exact pending alb
   await expect(dryRun).not.toBeChecked();
   await expect(dryRun).toBeDisabled();
 
-  const choice = start + "-jobs/sample-requeue-1/choice";
+  const jobPath = start + "-jobs/sample-requeue-1";
+  const choice = jobPath + "/choice";
+  let capture;
+  const heldPoll = new Promise((resolve) => {
+    capture = resolve;
+  });
+  await page.route(
+    "**" + jobPath,
+    async (route) => {
+      const snapshot = await route.fetch();
+      capture({ route, snapshot });
+    },
+    { times: 1 },
+  );
+  const older = await heldPoll;
+  expect((await older.snapshot.json()).requeue_pending_choice.request_id).toBe(
+    "sample-choice-1",
+  );
   const skipped = postedTo(page, choice);
   await panel.getByRole("button", { name: "Skip album" }).click();
   expect((await skipped).postDataJSON()).toEqual({
@@ -728,6 +746,23 @@ test("Requeue requires live confirmation and reconnects to the exact pending alb
     choice: "skip",
   });
   await expect(panel.getByText("Only a Receiver")).toBeVisible();
+  const staleDelivered = page.waitForResponse(async (response) => {
+    if (new URL(response.url()).pathname !== jobPath || !response.ok())
+      return false;
+    return (
+      (await response.json()).requeue_pending_choice?.request_id ===
+      "sample-choice-1"
+    );
+  });
+  await older.route.fulfill({ response: older.snapshot });
+  await staleDelivered;
+  await expect(panel.getByText("Only a Receiver")).toBeVisible();
+  await expect(panel.getByText("Rooms Without Windows")).toBeHidden();
+  const stale = await request.post(choice, {
+    ...credentials,
+    data: { request_id: "sample-choice-1", choice: "accept" },
+  });
+  expect(stale.status()).toBe(409);
   const accepted = postedTo(page, choice);
   await panel.getByRole("button", { name: "Accept album" }).click();
   expect((await accepted).postDataJSON()).toEqual({
@@ -735,6 +770,44 @@ test("Requeue requires live confirmation and reconnects to the exact pending alb
     choice: "accept",
   });
   await expect(panel.getByText("Sample album accepted")).toBeVisible();
+  await expect(panel.getByText("Next: Only a Receiver")).toBeVisible();
+  await expect(panel.getByText("Signals at Dawn")).toBeVisible();
+  await expect(panel.getByText("Playlist: 8 → 8 tracks")).toBeVisible();
+  await expect(run).toBeEnabled();
+});
+
+test("Requeue previews album exhaustion and can cancel the current album review", async ({
+  page,
+}) => {
+  await page.setViewportSize({ width: 320, height: 844 });
+  await openCockpit(page);
+  const panel = page.getByRole("region", { name: "Requeue for a dream" });
+  const run = panel.getByRole("button", { name: "Run", exact: true });
+  const skip = panel.getByRole("button", { name: "Skip album" });
+  const dryRun = panel.getByLabel("Dry run");
+  await expect(dryRun).toBeChecked();
+  await run.click();
+  await expect(panel.getByText(/would be removed in a live run/)).toBeVisible();
+  await skip.click();
+  await expect(skip).toHaveAttribute("data-request-id", "sample-choice-2");
+  await skip.click();
+  await expect(
+    panel.getByText(/the current track would be removed/),
+  ).toBeVisible();
+  await expect(panel.getByText("Playlist: 8 → 7 tracks")).toBeVisible();
+  await expect(run).toBeEnabled();
+
+  await run.click();
+  const cancellation = postedTo(
+    page,
+    "/commands/flush-requeue-for-a-dream-jobs/sample-requeue-2/choice",
+  );
+  await panel.getByRole("button", { name: "Cancel", exact: true }).click();
+  expect((await cancellation).postDataJSON()).toEqual({
+    request_id: "sample-choice-1",
+    choice: "cancel",
+  });
+  await expect(panel.getByText("Sample album review cancelled")).toBeVisible();
   await expect(run).toBeEnabled();
 });
 
