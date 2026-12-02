@@ -9,6 +9,9 @@ import {
 } from "./ui-v1.js";
 
 const pollDelay = 1500;
+const maxPollRetryDelay = 15000;
+const pollTimeout = 30000;
+const retryablePollStatuses = new Set([0, 408, 429, 502, 503, 504]);
 
 export function anniversaryDates(job) {
   if (!job.target_dates?.length) return "";
@@ -167,7 +170,8 @@ function conflictJobId(error, command) {
 
 export class PlaylistJob {
   #job = null;
-  #timer;
+  #monitor = null;
+  #reconnectNotice = null;
   #generation = 0;
   #submission = null;
   #startButtons;
@@ -186,6 +190,11 @@ export class PlaylistJob {
     this.dryRun = config.dryRunId
       ? document.getElementById(config.dryRunId)
       : null;
+    document.addEventListener("visibilitychange", () => this.#refreshPolling());
+    window.addEventListener("pagehide", () => this.#pausePolling());
+    for (const event of ["pageshow", "focus", "online", "offline"]) {
+      window.addEventListener(event, () => this.#refreshPolling());
+    }
   }
 
   get status() {
@@ -220,7 +229,7 @@ export class PlaylistJob {
       if (!this.#current(generation)) return;
       const id = conflictJobId(error, command);
       if (id) {
-        if (await this.#poll(id, generation, command))
+        if (await this.#watchJob(id, command, generation))
           showToast(reconnected, "ok");
         return;
       }
@@ -247,17 +256,31 @@ export class PlaylistJob {
       for (const command of Object.keys(this.config.commandPaths ?? {}))
         paths.push(this.#jobUrl(undefined, command));
       const jobs = (await Promise.all(paths.map((path) => api(path)))).flat();
-      if (!this.#current(generation) || !jobs.length) return;
+      if (!this.#current(generation)) return;
+      if (!jobs.length) {
+        this.resumeSavedJob();
+        return;
+      }
       void this.#follow(jobs.at(-1), generation);
       showToast(this.config.reconnected, "ok");
     } catch (error) {
       if (this.#current(generation) && error.status !== 401) {
+        if (this.resumeSavedJob()) return;
         showToast(
           this.config.restoreError ?? "Could not restore playlist progress",
           "err",
         );
       }
     }
+  }
+
+  resumeSavedJob() {
+    if (this.start.dataset.busy === "true" || !hasPassword()) return false;
+    const saved = this.#savedJob();
+    if (!saved) return false;
+    this.#setStartBusy(true, "Reconnecting…");
+    void this.#watchJob(saved.id, saved.command, this.#interrupt());
+    return true;
   }
 
   async cancel() {
@@ -299,7 +322,9 @@ export class PlaylistJob {
   }
 
   reset() {
+    this.#pausePolling();
     this.#interrupt();
+    this.#saveJob(null);
     this.#submission = null;
     this.#job = null;
     this.output.replaceChildren();
@@ -339,7 +364,7 @@ export class PlaylistJob {
   }
 
   #interrupt() {
-    clearTimeout(this.#timer);
+    this.#stopPolling();
     return ++this.#generation;
   }
 
@@ -349,35 +374,140 @@ export class PlaylistJob {
 
   #follow(job, generation) {
     this.#present(job);
-    return this.#poll(job.job_id, generation, job.command);
+    return this.#watchJob(job.job_id, job.command, generation);
   }
 
-  async #poll(id, generation, command) {
-    if (!this.#current(generation)) return false;
+  #checkpointKey() {
+    return `spotify-manager-cockpit-job:${this.config.outputId}`;
+  }
+
+  #savedJob() {
     try {
-      const job = await api(this.#jobUrl(id, command));
-      if (!this.#current(generation)) return false;
-      if (this.config.afterPoll) {
-        await this.config.afterPoll();
-        if (!this.#current(generation)) return false;
-      }
+      const saved = JSON.parse(sessionStorage.getItem(this.#checkpointKey()));
+      return typeof saved?.id === "string" &&
+        (saved.command === null || typeof saved.command === "string")
+        ? saved
+        : null;
+    } catch {
+      return null;
+    }
+  }
+
+  #saveJob(reference) {
+    try {
+      const key = this.#checkpointKey();
+      if (reference) sessionStorage.setItem(key, JSON.stringify(reference));
+      else sessionStorage.removeItem(key);
+    } catch {
+      // Reconnection in the current page works when tab storage is unavailable.
+    }
+  }
+
+  #watchJob(id, command, generation) {
+    this.#monitor = { id, command, generation, retryDelay: pollDelay };
+    this.#saveJob({ id, command: command ?? null });
+    return this.#refreshPolling();
+  }
+
+  #pausePolling() {
+    const monitor = this.#monitor;
+    if (!monitor) return;
+    clearTimeout(monitor.timer);
+    const request = monitor.request;
+    monitor.request = null;
+    request?.abort();
+  }
+
+  #stopPolling() {
+    clearTimeout(this.#monitor?.timer);
+    this.#monitor = null;
+    this.#reconnectNotice?.remove();
+  }
+
+  #showReconnecting() {
+    if (this.#reconnectNotice?.isConnected) return;
+    const notice = document.createElement("div");
+    notice.className = "analysis-state";
+    notice.setAttribute("role", "status");
+    notice.textContent = "Reconnecting to job progress…";
+    this.output.prepend(notice);
+    this.output.classList.add("show");
+    this.#reconnectNotice = notice;
+  }
+
+  #refreshPolling() {
+    const monitor = this.#monitor;
+    if (!monitor || !this.#current(monitor.generation)) return false;
+    if (document.visibilityState === "hidden" || !navigator.onLine) {
+      this.#pausePolling();
+      if (document.visibilityState !== "hidden") this.#showReconnecting();
+      return false;
+    }
+    if (monitor.request) return false;
+    clearTimeout(monitor.timer);
+    return this.#poll(monitor);
+  }
+
+  #schedulePoll(monitor, delay) {
+    monitor.timer = setTimeout(() => {
+      if (this.#monitor === monitor) this.#refreshPolling();
+    }, delay);
+  }
+
+  #currentPoll(monitor, request) {
+    return (
+      this.#monitor === monitor &&
+      monitor.request === request &&
+      this.#current(monitor.generation)
+    );
+  }
+
+  async #poll(monitor) {
+    const request = new AbortController();
+    const { signal } = request;
+    monitor.request = request;
+    const timeout = setTimeout(() => request.abort(), pollTimeout);
+    try {
+      const job = await api(this.#jobUrl(monitor.id, monitor.command), {
+        signal,
+      });
+      if (!this.#currentPoll(monitor, request)) return false;
+      if (signal.aborted) throw { status: 0 };
+      if (this.config.afterPoll) await this.config.afterPoll(signal);
+      if (!this.#currentPoll(monitor, request)) return false;
+      if (signal.aborted) throw { status: 0 };
+      this.#reconnectNotice?.remove();
       this.#present(job);
       if (isAnalysisActive(job.status)) {
-        this.#timer = setTimeout(
-          () => this.#poll(id, generation, command),
-          pollDelay,
-        );
+        monitor.retryDelay = pollDelay;
+        this.#schedulePoll(monitor, pollDelay);
       } else {
+        this.#stopPolling();
+        this.#saveJob(null);
         this.#notifyFinished(job);
       }
       return true;
     } catch (error) {
-      if (this.#current(generation))
-        this.#showError(
-          error,
-          this.config.pollError ?? "Could not read playlist progress",
+      if (!this.#currentPoll(monitor, request)) return false;
+      if (signal.aborted || retryablePollStatuses.has(error.status)) {
+        this.#showReconnecting();
+        this.#schedulePoll(monitor, monitor.retryDelay);
+        monitor.retryDelay = Math.min(
+          monitor.retryDelay * 2,
+          maxPollRetryDelay,
         );
+        return false;
+      }
+      this.#stopPolling();
+      this.#saveJob(null);
+      this.#showError(
+        error,
+        this.config.pollError ?? "Could not read playlist progress",
+      );
       return false;
+    } finally {
+      clearTimeout(timeout);
+      if (monitor.request === request) monitor.request = null;
     }
   }
 
@@ -403,10 +533,7 @@ export class PlaylistJob {
       if (!this.#current(generation)) return;
       for (const control of controls) control.disabled = false;
       showToast(error.detail || failure, "err");
-      this.#timer = setTimeout(
-        () => this.#poll(id, generation, command),
-        pollDelay,
-      );
+      void this.#watchJob(id, command, generation);
     } finally {
       if (this.#submission === generation) {
         this.#submission = null;

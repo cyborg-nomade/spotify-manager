@@ -11,7 +11,6 @@ const releaseStateKey = "spotify-manager-release-check-state-v1";
 const releaseStatePath = "/commands/check-new-releases-state";
 let releaseStateSession = {
   fingerprint: null,
-  sync: null,
   reconciliation: null,
 };
 
@@ -82,19 +81,13 @@ export function reconcileReleaseCheckState() {
   return session.reconciliation;
 }
 
-function syncReleaseCheckStateCache() {
+async function syncReleaseCheckStateCache(signal) {
   const session = releaseStateSession;
-  if (!session.sync) {
-    const query = session.fingerprint
-      ? `?known_fingerprint=${encodeURIComponent(session.fingerprint)}`
-      : "";
-    session.sync = api(releaseStatePath + query)
-      .then((snapshot) => rememberReleaseCheckState(session, snapshot))
-      .finally(() => {
-        session.sync = null;
-      });
-  }
-  return session.sync;
+  const query = session.fingerprint
+    ? `?known_fingerprint=${encodeURIComponent(session.fingerprint)}`
+    : "";
+  const snapshot = await api(releaseStatePath + query, { signal });
+  if (!signal.aborted) rememberReleaseCheckState(session, snapshot);
 }
 
 function renderReleaseCheckSummary(job, results) {
@@ -254,7 +247,7 @@ export const releaseCheckJob = new PlaylistJob({
 });
 
 export function resetReleaseCheck() {
-  releaseStateSession = { fingerprint: null, sync: null, reconciliation: null };
+  releaseStateSession = { fingerprint: null, reconciliation: null };
   releaseCheckJob.reset();
 }
 

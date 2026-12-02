@@ -331,6 +331,116 @@ test("a Full mirror sync reconnects after reload and can be stopped", async ({
   await expect(full).toBeEnabled();
 });
 
+test("a mobile job recovers from an interrupted poll and shows its final report on return", async ({
+  page,
+}) => {
+  await page.setViewportSize({ width: 390, height: 844 });
+  await page.addInitScript(() => {
+    let visibility = "visible";
+    Object.defineProperty(document, "visibilityState", {
+      get: () => visibility,
+    });
+    window.setReviewVisibility = (value) => {
+      visibility = value;
+      document.dispatchEvent(new Event("visibilitychange"));
+    };
+  });
+  await page.clock.install();
+  await openCockpit(page);
+  const albums = page.locator('[data-mirror-resource="albums"]');
+  const job = "/commands/library-analysis-jobs/sample-mirror-albums-1";
+  let state = "running";
+  let polls = 0;
+  let releaseStalledPoll;
+  const stalledPoll = new Promise((resolve) => {
+    releaseStalledPoll = resolve;
+  });
+  await page.route(`**${job}`, async (route) => {
+    polls += 1;
+    if (state === "unreachable") {
+      await route.abort("connectionreset");
+      return;
+    }
+    if (state === "stalled") {
+      await stalledPoll;
+      await route.abort("connectionreset").catch(() => {});
+      return;
+    }
+    const response = await route.fetch();
+    const result = await response.json();
+    if (state === "finished") {
+      result.status = "completed";
+      result.detail = "Sample library refresh finished in the background";
+    }
+    await route.fulfill({ response, json: result });
+  });
+  const polled = page.waitForResponse(
+    (response) => new URL(response.url()).pathname === job && response.ok(),
+  );
+  await albums.getByRole("button", { name: "Sync", exact: true }).click();
+  await polled;
+  state = "unreachable";
+  await page.clock.runFor(2000);
+  await expect(albums.getByRole("status")).toHaveText(
+    "Reconnecting to job progress…",
+  );
+  await expect(albums.getByText("84 / 120")).toBeVisible();
+  await expect(albums.getByRole("button", { name: "Recent" })).toBeDisabled();
+
+  state = "stalled";
+  const pendingRequest = page.waitForRequest(
+    (request) => new URL(request.url()).pathname === job,
+  );
+  await page.clock.runFor(2000);
+  await pendingRequest;
+  await page.evaluate(() => window.setReviewVisibility("hidden"));
+  const pausedPolls = polls;
+  state = "finished";
+  await page.clock.runFor(18000);
+  expect(polls).toBe(pausedPolls);
+  await page.evaluate(() => window.setReviewVisibility("visible"));
+  await expect(
+    albums.getByText("Sample library refresh finished in the background"),
+  ).toBeVisible();
+  await expect(albums.getByRole("status")).toHaveCount(0);
+  await expect(
+    albums.getByRole("button", { name: "Sync", exact: true }),
+  ).toBeEnabled();
+  releaseStalledPoll();
+  await page.clock.runFor(3000);
+  expect(polls).toBe(pausedPolls + 1);
+});
+
+test("a mobile reload retrieves the report even after the job leaves the active list", async ({
+  page,
+}) => {
+  await openCockpit(page);
+  const albums = page.locator('[data-mirror-resource="albums"]');
+  const job = "/commands/library-analysis-jobs/sample-mirror-albums-1";
+  const polled = page.waitForResponse(
+    (response) => new URL(response.url()).pathname === job && response.ok(),
+  );
+  await albums.getByRole("button", { name: "Sync", exact: true }).click();
+  await polled;
+  await page.route("**/commands/library-analysis-jobs", (route) =>
+    route.fulfill({ json: [] }),
+  );
+  await page.route(`**${job}`, async (route) => {
+    const response = await route.fetch();
+    const result = await response.json();
+    result.status = "completed";
+    result.detail = "Sample library report restored after reload";
+    await route.fulfill({ response, json: result });
+  });
+  await page.reload();
+  await expect(
+    albums.getByText("Sample library report restored after reload"),
+  ).toBeVisible();
+  await expect(
+    albums.getByRole("button", { name: "Sync", exact: true }),
+  ).toBeEnabled();
+});
+
 test("mirror rows reconnect to independent syncs and only stop the selected one", async ({
   page,
 }) => {

@@ -12,7 +12,7 @@ function headers() {
   return { "X-App-Password": password || "" };
 }
 
-async function request(path, { method = "GET", json } = {}) {
+async function request(path, { method = "GET", json, signal } = {}) {
   const requestHeaders = headers();
   if (json !== undefined) requestHeaders["Content-Type"] = "application/json";
   try {
@@ -20,6 +20,7 @@ async function request(path, { method = "GET", json } = {}) {
       method,
       headers: requestHeaders,
       body: json === undefined ? undefined : JSON.stringify(json),
+      signal,
     });
   } catch {
     throw { status: 0, detail: "Network error — is the server awake?" };
