@@ -1514,15 +1514,22 @@ async def start_history(
         full_rebuild: Whether the operator selected Full.
 
     Returns:
-        Completed sample refresh.
+        A completed Recent refresh or an active Full refresh.
+
+    Raises:
+        HTTPException: A sample refresh is already active.
     """
     return _store_playlist(
         HISTORY,
         BlastJobResult(
             job_id="sample-history",
             command="update_scrobble_history",
-            status="completed",
-            detail="Sample history refreshed",
+            status="running" if full_rebuild else "completed",
+            detail=(
+                "Rebuilding sample scrobble history"
+                if full_rebuild
+                else "Sample history refreshed"
+            ),
             dry_run=dry_run,
             history_full_rebuild=full_rebuild,
             history_scrobbles=request.app.state.history_count,

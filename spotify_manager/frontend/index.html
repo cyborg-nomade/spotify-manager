@@ -565,6 +565,7 @@ import { somethingOldActions, somethingOldJob } from "/cockpit/assets/something-
 import { requeueActions, requeueJob } from "/cockpit/assets/requeue-v1.js";
 import { palaceActions, palaceJob } from "/cockpit/assets/palace-v1.js";
 import { sauvignonActions, sauvignonJob } from "/cockpit/assets/sauvignon-v1.js";
+import { scrobbleHistoryActions, scrobbleHistoryJob } from "/cockpit/assets/scrobble-history-v1.js";
 
 (function () {
   "use strict";
@@ -574,7 +575,6 @@ import { sauvignonActions, sauvignonJob } from "/cockpit/assets/sauvignon-v1.js"
   var queueJob = null;
   var releaseCheckJob = null;
   var discographyJob = null;
-  var scrobbleHistoryJob = null;
   var releaseCheckStateFingerprint = null;
   var releaseCheckStateSync = null;
   var sharedStateSnapshot = null;
@@ -1805,105 +1805,6 @@ import { sauvignonActions, sauvignonJob } from "/cockpit/assets/sauvignon-v1.js"
     }
   }
 
-  function renderScrobbleHistoryJob(job) {
-    scrobbleHistoryJob = job;
-    var out = document.getElementById("scrobbleHistoryProgress");
-    var start = document.querySelector('[data-action="startScrobbleHistory"]');
-    var active = isAnalysisActive(job.status);
-    var cancel = document.querySelector('[data-action="cancelScrobbleHistory"]');
-    setMirrorMode("history", job.history_full_rebuild ? "full" : "incremental");
-    document.querySelectorAll('[data-action="mirrorMode"][data-resource="history"]').forEach(function (item) {
-      item.disabled = active;
-    });
-    cancel.hidden = !active;
-    cancel.disabled = job.status === "cancelling";
-
-    var counts = "";
-    if (typeof job.history_scrobbles === "number") {
-      counts = '<div class="new-wine-refill"><div class="new-wine-choice-title">' +
-        'History summary</div>' +
-        '<div class="playlist-dates">Existing export: ' +
-        esc(Number(job.history_export_scrobbles || 0).toLocaleString()) +
-        ' scrobbles · legacy delta: +' +
-        esc(Number(job.history_legacy_scrobbles_added || 0).toLocaleString()) +
-        ' · live: +' +
-        esc(Number(job.live_scrobbles_added || 0).toLocaleString()) +
-        ' · merged total: ' +
-        esc(Number(job.history_scrobbles).toLocaleString()) + '</div></div>';
-    }
-
-    var backup = "";
-    if (job.history_backup_path) {
-      backup = '<div class="playlist-dates">Backup: ' +
-        esc(job.history_backup_path) + '</div>';
-    }
-
-    var logRows = (job.logs || []).map(function (entry) {
-      var timestamp = new Date(entry.timestamp);
-      var time = isNaN(timestamp.getTime())
-        ? ""
-        : timestamp.toLocaleTimeString([], {
-          hour: "2-digit",
-          minute: "2-digit",
-          second: "2-digit",
-        });
-      return '<div class="analysis-log-line" data-sequence="' + esc(entry.sequence) + '">' +
-        '<span class="analysis-log-time">' + esc(time) + '</span>' +
-        '<span class="analysis-log-message">' + esc(entry.message) + '</span></div>';
-    }).join("");
-    if (!logRows) {
-      logRows = '<div class="analysis-log-line"><span class="analysis-log-time"></span>' +
-        '<span class="analysis-log-message">Waiting for activity...</span></div>';
-    }
-
-    var state = (job.dry_run ? "Dry run · " : "") + (job.detail || job.status);
-    out.innerHTML = '<div class="analysis-state">' + esc(state) + '</div>' +
-      counts + backup +
-      '<div class="analysis-log" role="log" aria-live="polite">' + logRows + '</div>';
-    out.classList.add("show");
-    var log = out.querySelector(".analysis-log");
-    if (log) log.scrollTop = log.scrollHeight;
-    if (active) {
-      if (!start.disabled) setBusy(start, true, "Updating...");
-    } else {
-      setBusy(start, false);
-    }
-  }
-
-  async function pollScrobbleHistoryJob(jobId) {
-    try {
-      var job = await api("/commands/update-scrobble-history-jobs/" + jobId);
-      renderScrobbleHistoryJob(job);
-      if (isAnalysisActive(job.status)) {
-        setTimeout(function () { pollScrobbleHistoryJob(jobId); }, 1500);
-      } else if (job.status === "completed") {
-        showToast("Scrobble history update finished", "ok");
-        loadServerFilesStatus();
-      } else if (job.status !== "cancelled" && job.status !== "paused") {
-        showToast("Scrobble history update " + job.status, "err");
-      }
-    } catch (e) {
-      renderError(document.getElementById("scrobbleHistoryProgress"), e);
-      setBusy(document.querySelector('[data-action="startScrobbleHistory"]'), false);
-      showToast("Could not read scrobble history progress", "err");
-    }
-  }
-
-  async function restoreActiveScrobbleHistoryJobs() {
-    try {
-      var jobs = await api("/commands/update-scrobble-history-jobs");
-      if (!jobs.length) return;
-      var job = jobs[jobs.length - 1];
-      renderScrobbleHistoryJob(job);
-      pollScrobbleHistoryJob(job.job_id);
-      showToast("Reconnected to scrobble history update", "ok");
-    } catch (e) {
-      if (e.status !== 401) {
-        showToast("Could not restore scrobble history progress", "err");
-      }
-    }
-  }
-
   // ---- Actions -----------------------------------------------------------
   var flushModeStatus = null;
   var flushModeEpoch = 0;
@@ -2002,6 +1903,7 @@ import { sauvignonActions, sauvignonJob } from "/cockpit/assets/sauvignon-v1.js"
     ...requeueActions,
     ...palaceActions,
     ...sauvignonActions,
+    ...scrobbleHistoryActions,
     startNewYear: startAnnualRoutines,
     cancelNewYear() { return annualJob.cancel(); },
     async flushModeControl(btn) { return changeFlushControl(btn); },
@@ -2090,17 +1992,6 @@ import { sauvignonActions, sauvignonJob } from "/cockpit/assets/sauvignon-v1.js"
         showToast("State snapshot downloaded", "ok");
       } catch (e) {
         showToast(e.detail || "Could not export shared state", "err");
-      }
-      setBusy(btn, false);
-    },
-
-    async downloadScrobbleHistory(btn) {
-      setBusy(btn, true, "Downloading…");
-      try {
-        await downloadAttachment("/scrobble-history/download", "lastfmstats-man-et-arms.json");
-        showToast("Last.fm history downloaded", "ok");
-      } catch (e) {
-        showToast(e.detail || "Could not download Last.fm history", "err");
       }
       setBusy(btn, false);
     },
@@ -2438,49 +2329,6 @@ import { sauvignonActions, sauvignonJob } from "/cockpit/assets/sauvignon-v1.js"
       }
     },
 
-    async startScrobbleHistory(btn) {
-      var out = document.getElementById("scrobbleHistoryProgress");
-      var mode = document.querySelector('[data-action="mirrorMode"][data-resource="history"].active');
-      var q = new URLSearchParams();
-      q.set("dry_run", "false");
-      q.set("full_rebuild", mode && mode.dataset.mirrorMode === "full" ? "true" : "false");
-      setBusy(btn, true, "Starting...");
-      try {
-        var job = await api(
-          "/commands/update-scrobble-history?" + q.toString(),
-          { method: "POST" }
-        );
-        renderScrobbleHistoryJob(job);
-        pollScrobbleHistoryJob(job.job_id);
-      } catch (e) {
-        var detail = e.data && e.data.detail;
-        var activeJobId = e.status === 409 && detail && detail.job_id;
-        if (activeJobId && detail.command === "update_scrobble_history") {
-          await pollScrobbleHistoryJob(activeJobId);
-          showToast("Reconnected to scrobble history update", "ok");
-          return;
-        }
-        renderError(out, e);
-        setBusy(btn, false);
-        showToast("Could not start scrobble history update", "err");
-      }
-    },
-
-    async cancelScrobbleHistory(btn) {
-      if (!scrobbleHistoryJob || !scrobbleHistoryJob.job_id) return;
-      btn.disabled = true;
-      try {
-        var job = await api(
-          "/commands/update-scrobble-history-jobs/" + scrobbleHistoryJob.job_id + "/cancel",
-          { method: "POST" }
-        );
-        renderScrobbleHistoryJob(job);
-      } catch (e) {
-        btn.disabled = false;
-        showToast(e.detail || "Could not stop scrobble history update", "err");
-      }
-    },
-
     async artistStats(btn) {
       var reference = document.getElementById("artistReference").value.trim();
       var out = document.getElementById("artistResult");
@@ -2750,7 +2598,7 @@ import { sauvignonActions, sauvignonJob } from "/cockpit/assets/sauvignon-v1.js"
     somethingOldJob.restore();
     requeueJob.restore();
     palaceJob.restore();
-    restoreActiveScrobbleHistoryJobs();
+    scrobbleHistoryJob.restore();
     annualJob.restore();
   }
 
@@ -2768,6 +2616,7 @@ import { sauvignonActions, sauvignonJob } from "/cockpit/assets/sauvignon-v1.js"
       requeueJob.reset();
       palaceJob.reset();
       sauvignonJob.reset();
+      scrobbleHistoryJob.reset();
       annualJob.reset();
     },
     notify: showToast,
