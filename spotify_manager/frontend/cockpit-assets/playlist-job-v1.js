@@ -322,6 +322,7 @@ export class PlaylistJob {
   }
 
   reset() {
+    this.#pausePolling();
     this.#interrupt();
     this.#saveJob(null);
     this.#submission = null;
@@ -418,7 +419,7 @@ export class PlaylistJob {
   }
 
   #stopPolling() {
-    this.#pausePolling();
+    clearTimeout(this.#monitor?.timer);
     this.#monitor = null;
     this.#reconnectNotice?.remove();
   }
@@ -471,10 +472,10 @@ export class PlaylistJob {
         signal,
       });
       if (!this.#currentPoll(monitor, request)) return false;
-      signal.throwIfAborted();
+      if (signal.aborted) throw { status: 0 };
       if (this.config.afterPoll) await this.config.afterPoll(signal);
       if (!this.#currentPoll(monitor, request)) return false;
-      signal.throwIfAborted();
+      if (signal.aborted) throw { status: 0 };
       this.#reconnectNotice?.remove();
       this.#present(job);
       if (isAnalysisActive(job.status)) {
