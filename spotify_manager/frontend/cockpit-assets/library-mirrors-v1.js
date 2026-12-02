@@ -98,6 +98,10 @@ export async function restoreLibraryMirrorJobs() {
       error.status !== 401
     )
       showToast("Could not restore analysis progress", "err");
+  } finally {
+    if (generation === mirrorSessionGeneration && hasPassword()) {
+      for (const job of libraryMirrorJobs.values()) job.resumeSavedJob();
+    }
   }
 }
 
