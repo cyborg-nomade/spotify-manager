@@ -162,10 +162,16 @@ export class PlaylistJob {
   #timer;
   #generation = 0;
   #submission = null;
+  #startButtons;
 
   constructor(config) {
     this.config = config;
     this.start = actionButton(config.startAction);
+    this.#startButtons = [this.start];
+    if (config.secondaryStartAction) {
+      const secondary = actionButton(config.secondaryStartAction);
+      if (secondary) this.#startButtons.push(secondary);
+    }
     this.stop = actionButton(config.stopAction);
     this.output = document.getElementById(config.outputId);
     this.dryRun = document.getElementById(config.dryRunId);
@@ -175,10 +181,14 @@ export class PlaylistJob {
     return this.#job?.status;
   }
 
-  async launch(parameters) {
+  async launch(
+    parameters,
+    { label = "Starting…", errorMessage = this.config.startError } = {},
+  ) {
+    if (this.start.dataset.busy === "true") return;
     const generation = this.#interrupt();
     this.#submission = null;
-    setBusy(this.start, true, "Starting…");
+    this.#setStartBusy(true, label);
     try {
       const job = await api(`${this.config.path}?${parameters}`, {
         method: "POST",
@@ -192,7 +202,7 @@ export class PlaylistJob {
           showToast(this.config.reconnected, "ok");
         return;
       }
-      this.#showError(error, this.config.startError);
+      this.#showError(error, errorMessage);
     }
   }
 
@@ -261,7 +271,7 @@ export class PlaylistJob {
     delete this.output.dataset.trackMatchRequest;
     delete this.output.dataset.jobPrompt;
     this.stop.hidden = true;
-    if (this.start.dataset.busy === "true") setBusy(this.start, false);
+    this.#setStartBusy(false);
     if (this.config.lockDryRun) this.dryRun.disabled = false;
   }
 
@@ -277,6 +287,13 @@ export class PlaylistJob {
   #jobUrl(id) {
     const base = this.config.path + "-jobs";
     return id ? `${base}/${encodeURIComponent(id)}` : base;
+  }
+
+  #setStartBusy(busy, label) {
+    for (const button of this.#startButtons) {
+      if ((button.dataset.busy === "true") !== busy)
+        setBusy(button, busy, label);
+    }
   }
 
   #interrupt() {
@@ -341,7 +358,7 @@ export class PlaylistJob {
     delete this.output.dataset.trackMatchRequest;
     delete this.output.dataset.jobPrompt;
     renderError(this.output, error);
-    setBusy(this.start, false);
+    this.#setStartBusy(false);
     showToast(message, "err");
   }
 
@@ -365,10 +382,7 @@ export class PlaylistJob {
     if (this.config.lockDryRun) this.dryRun.disabled = active;
     this.stop.hidden = !active;
     this.stop.disabled = job.status === "cancelling";
-    if (active && this.start.dataset.busy !== "true")
-      setBusy(this.start, true, "Running…");
-    if (!active && this.start.dataset.busy === "true")
-      setBusy(this.start, false);
+    this.#setStartBusy(active, "Running…");
     if (this.config.renderProgress) {
       this.config.renderProgress(this.output, job);
       return;
