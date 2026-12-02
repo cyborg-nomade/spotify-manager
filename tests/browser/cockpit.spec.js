@@ -979,6 +979,139 @@ test("Discographies restores the live marker decision and can keep the markers",
   ).toBeEnabled();
 });
 
+test("New Release Check preserves search input and reconnects to a standalone single decision", async ({
+  page,
+}) => {
+  const start = "/commands/check-new-releases";
+  const statePath = start + "-state";
+  const initialized = page.waitForResponse(
+    (response) =>
+      new URL(response.url()).pathname === start + "-jobs" && response.ok(),
+  );
+  await openCockpit(page);
+  await initialized;
+  const panel = page.locator("#releaseCheckCard");
+  const dryRun = panel.getByLabel("Dry run", { exact: true });
+  const run = panel.getByRole("button", { name: "Run", exact: true });
+  await expect(dryRun).toBeChecked();
+  const requests = [];
+  page.on("request", (request) => {
+    const url = new URL(request.url());
+    if ([start, statePath].includes(url.pathname))
+      requests.push(`${request.method()} ${url.pathname}${url.search}`);
+  });
+  const launched = postedTo(page, start);
+  await run.click();
+  const launch = await launched;
+  expect(new URL(launch.url()).searchParams.get("dry_run")).toBe("true");
+  expect(requests.slice(0, 2)).toEqual([
+    `GET ${statePath}`,
+    `POST ${start}?dry_run=true`,
+  ]);
+  const { job_id: jobId } = await (await launch.response()).json();
+  const choiceUrl = `${start}-jobs/${jobId}/choice`;
+  const search = panel.getByRole("textbox", { name: "Spotify artist search" });
+  await expect(
+    panel.getByRole("button", { name: "Skip permanently" }),
+  ).toBeVisible();
+  await search.fill("Vesper Static Band");
+  const cachedPoll = await page.waitForResponse((response) => {
+    const url = new URL(response.url());
+    return (
+      url.pathname === statePath &&
+      url.searchParams.get("known_fingerprint") === "sample-release-check" &&
+      response.ok()
+    );
+  });
+  expect((await cachedPoll.json()).state).toBeNull();
+  await expect(search).toHaveValue("Vesper Static Band");
+  await expect(search).toBeFocused();
+  const searched = postedTo(page, choiceUrl);
+  await panel.getByRole("button", { name: "Search", exact: true }).click();
+  expect((await searched).postDataJSON()).toEqual({
+    choice: "search:Vesper Static Band",
+  });
+  const mapped = postedTo(page, choiceUrl);
+  await panel.getByRole("button", { name: /Vesper Static Band/ }).click();
+  expect((await mapped).postDataJSON()).toEqual({ choice: "sampleband" });
+  const keep = panel.getByRole("button", { name: "Keep pending" });
+  await expect(keep).toBeVisible();
+  await page.reload();
+  await expect(keep).toBeVisible();
+  await expect(
+    panel.getByRole("button", { name: "Add to Wine Cellar" }),
+  ).toBeVisible();
+  const kept = postedTo(page, choiceUrl);
+  await keep.click();
+  expect((await kept).postDataJSON()).toEqual({ choice: "pending" });
+  await expect(
+    panel.getByText("Sample new-release check finished"),
+  ).toBeVisible();
+  await expect(
+    panel.getByText(/Release window: 2024-10-24 through 2024-10-31/),
+  ).toBeVisible();
+  await expect(panel.getByText(/Wine Cellar: pending/)).toBeVisible();
+  await expect(run).toBeEnabled();
+});
+
+test("New Release Check rereads the server after a conflicting browser backup", async ({
+  page,
+}) => {
+  const cacheKey = "spotify-manager-release-check-state-v1";
+  const cached = {
+    fingerprint: "browser-backup",
+    updated_at: "2024-10-31T10:00:00Z",
+    state: {
+      updated_at: "2024-10-31T10:00:00Z",
+      artist_mappings: { cached: { spotify_id: "older" } },
+    },
+  };
+  const server = {
+    fingerprint: "server-after-conflict",
+    updated_at: "2024-10-31T11:00:00Z",
+    state: {
+      updated_at: "2024-10-31T11:00:00Z",
+      artist_mappings: { server: { spotify_id: "newer" } },
+    },
+  };
+  await page.addInitScript(
+    ({ key, snapshot }) => {
+      localStorage.setItem(key, JSON.stringify(snapshot));
+    },
+    { key: cacheKey, snapshot: cached },
+  );
+  const writes = [];
+  await page.route("**/commands/check-new-releases-state", async (route) => {
+    const request = route.request();
+    if (request.method() === "PUT") {
+      writes.push(request.postDataJSON());
+      await route.fulfill({
+        status: 409,
+        json: { detail: "Sample state changed" },
+      });
+      return;
+    }
+    const earlier = {
+      fingerprint: "server-before-conflict",
+      updated_at: "2024-10-31T09:00:00Z",
+      state: {},
+    };
+    await route.fulfill({ json: writes.length ? server : earlier });
+  });
+  await openCockpit(page);
+  await expect
+    .poll(() =>
+      page.evaluate((key) => JSON.parse(localStorage.getItem(key)), cacheKey),
+    )
+    .toEqual(server);
+  expect(writes).toEqual([
+    {
+      expected_server_fingerprint: "server-before-conflict",
+      state: cached.state,
+    },
+  ]);
+});
+
 test("annual routines reconnect to the same match and retain open rankings during refresh", async ({
   page,
 }) => {

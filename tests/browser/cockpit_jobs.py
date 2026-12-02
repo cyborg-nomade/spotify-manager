@@ -50,6 +50,11 @@ from spotify_manager.interfaces.http.models.recommendations import (
 from spotify_manager.interfaces.http.models.recommendations import (
     SauvignonSelectionResult,
 )
+from spotify_manager.interfaces.http.models.releases import ReleaseCheckArtistOption
+from spotify_manager.interfaces.http.models.releases import ReleaseCheckChoiceRequest
+from spotify_manager.interfaces.http.models.releases import ReleaseCheckPendingChoice
+from spotify_manager.interfaces.http.models.releases import ReleaseCheckResultEntry
+from spotify_manager.interfaces.http.models.releases import ReleaseCheckStateSnapshot
 from spotify_manager.interfaces.http.models.requeue import RequeueChoiceRequest
 from spotify_manager.interfaces.http.models.requeue import RequeuePendingChoice
 from spotify_manager.interfaces.http.models.slow_listening import (
@@ -109,6 +114,7 @@ DAILY = "daily-mind-radio"
 ANNUAL = "new-year"
 FOUND_ART = "found-art"
 DISCOGRAPHY = "plan-discographies"
+RELEASE_CHECK = "check-new-releases"
 NEW_KIDS = "flush-new-kids"
 NEW_WINE = "flush-new-wine"
 QUEUE_FILL = "fill-queue-from-lastfm"
@@ -121,7 +127,6 @@ REQUEUE = "flush-requeue-for-a-dream"
 PALACE = "fill-palace-of-memory"
 SAUVIGNON = "fill-sauvignon-from-lastfm"
 HISTORY = "update-scrobble-history"
-EMPTY_LISTS = frozenset({"check-new-releases"})
 
 
 @dataclass
@@ -146,9 +151,25 @@ def _job_conflict(job_id: str, command: str) -> HTTPException:
 
 
 @router.get("/check-new-releases-state")
-async def release_snapshot() -> dict[str, str]:
-    """Return an empty synthetic release cursor with a stable fingerprint."""
-    return {"fingerprint": "sample-release-check"}
+async def release_snapshot(
+    known_fingerprint: str | None = None,
+) -> ReleaseCheckStateSnapshot:
+    """Return the sample cursor or acknowledge an up-to-date cached copy.
+
+    Args:
+        known_fingerprint: Browser's revision, when it has a cached copy.
+
+    Returns:
+        The synthetic release state snapshot.
+    """
+    updated_at = "2024-10-31T08:23:00Z"
+    fingerprint = "sample-release-check"
+    state = {"updated_at": updated_at, "artist_mappings": {}}
+    return ReleaseCheckStateSnapshot(
+        updated_at=updated_at,
+        fingerprint=fingerprint,
+        state=state if known_fingerprint != fingerprint else None,
+    )
 
 
 @router.post("/refresh-library-mirrors/{resource}")
@@ -1886,6 +1907,144 @@ async def choose_discography(
     return job
 
 
+def _sample_release_artist(*, searched: bool = False) -> ReleaseCheckPendingChoice:
+    return ReleaseCheckPendingChoice(
+        kind="artist",
+        artist="Vesper Static",
+        artist_rank=1,
+        artist_scrobbles=42,
+        artist_candidates=[
+            ReleaseCheckArtistOption(
+                spotify_id="sampleband" if searched else "sampleartist",
+                name="Vesper Static Band" if searched else "Vesper Static",
+                popularity=52,
+                followers=1200,
+                exact_name=not searched,
+            )
+        ],
+    )
+
+
+def _sample_unattached_release() -> ReleaseCheckPendingChoice:
+    return ReleaseCheckPendingChoice(
+        kind="release",
+        artist="Vesper Static",
+        artist_rank=1,
+        artist_scrobbles=42,
+        release="Signals at Dawn",
+        release_type="single",
+        release_date="2024-10-30",
+        first_track="Signals at Dawn",
+        destinations=["Wine Cellar"],
+        tags=["ambient"],
+        unattached_single=True,
+    )
+
+
+@router.post(f"/{RELEASE_CHECK}")
+async def start_release_check(dry_run: bool = True) -> BlastJobResult:
+    """Begin the sample release check with an artist mapping prompt.
+
+    Args:
+        dry_run: Whether to preview the playlist decisions.
+
+    Returns:
+        The sample check with its dated window and current prompt.
+
+    Raises:
+        HTTPException: Another sample release check is already active.
+    """
+    return _store_playlist(
+        RELEASE_CHECK,
+        BlastJobResult(
+            job_id="sample-release-check",
+            command="check_new_releases",
+            status="waiting",
+            detail="Map the sample release artist",
+            dry_run=dry_run,
+            total=1,
+            processed=0,
+            release_check_checked_from="2024-10-24",
+            release_check_checked_through="2024-10-31",
+            release_check_pending_choice=_sample_release_artist(),
+        ),
+    )
+
+
+def _finish_sample_release(job: BlastJobResult, decision: str) -> None:
+    action = "would add" if job.dry_run else "added"
+    job.release_check_results = [
+        ReleaseCheckResultEntry(
+            artist="Vesper Static",
+            artist_rank=1,
+            artist_scrobbles=42,
+            spotify_artist_id="sampleband",
+            release_id="sample-release",
+            release="Signals at Dawn",
+            release_type="single",
+            release_date="2024-10-30",
+            first_track="Signals at Dawn",
+            wine_cellar_action=action if decision == "add" else decision,
+            new_vintage_action="skip",
+            dry_run=job.dry_run,
+        )
+    ]
+    job.release_check_pending_choice = None
+    job.processed = 1
+    job.status = "completed"
+    job.detail = "Sample new-release check finished"
+
+
+@router.post(f"/{RELEASE_CHECK}-jobs/{{job_id}}/choice")
+async def choose_release_check(
+    job_id: str, update: ReleaseCheckChoiceRequest
+) -> BlastJobResult:
+    """Accept an artist search, mapping, or single-release decision.
+
+    Args:
+        job_id: Identifier of the active sample release check.
+        update: The original release-check choice payload.
+
+    Returns:
+        The next prompt or the terminal sample result.
+
+    Raises:
+        HTTPException: The sample prompt or decision is unavailable.
+    """
+    job = await playlist_job(RELEASE_CHECK, job_id)
+    prompt = job.release_check_pending_choice
+    if prompt is None:
+        raise HTTPException(409, "That sample release prompt is no longer active.")
+    if update.choice == "quit":
+        return await cancel_playlist(RELEASE_CHECK, job_id)
+    if prompt.kind == "release" and update.choice in {"add", "pending", "skip"}:
+        _finish_sample_release(job, update.choice)
+        return job
+    if prompt.kind == "artist":
+        _choose_sample_release_artist(job, prompt, update.choice)
+        return job
+    raise HTTPException(422, "Unknown sample release decision.")
+
+
+def _choose_sample_release_artist(
+    job: BlastJobResult, prompt: ReleaseCheckPendingChoice, choice: str
+) -> None:
+    if choice.startswith("search:"):
+        job.release_check_pending_choice = _sample_release_artist(searched=True)
+        job.detail = "Sample Spotify artist results ready"
+        return
+    if choice == prompt.artist_candidates[0].spotify_id:
+        job.release_check_pending_choice = _sample_unattached_release()
+        job.detail = "Review the sample standalone single"
+        return
+    if choice in {"skip", "skip-artist"}:
+        job.release_check_pending_choice = None
+        job.status = "completed"
+        job.detail = "Sample artist skipped"
+        return
+    raise HTTPException(422, "Unknown sample Spotify artist.")
+
+
 @router.get("/{route}-jobs")
 async def active_playlist_jobs(route: str) -> list[BlastJobResult]:
     """Return fixture activity for a known cockpit job family.
@@ -1899,8 +2058,6 @@ async def active_playlist_jobs(route: str) -> list[BlastJobResult]:
     Raises:
         HTTPException: The job family is outside the fixture.
     """
-    if route in EMPTY_LISTS:
-        return []
     if route not in {
         BLAST,
         BLAST_ARTISTS,
@@ -1908,6 +2065,7 @@ async def active_playlist_jobs(route: str) -> list[BlastJobResult]:
         ANNUAL,
         FOUND_ART,
         DISCOGRAPHY,
+        RELEASE_CHECK,
         NEW_KIDS,
         NEW_WINE,
         QUEUE_FILL,
@@ -2120,6 +2278,7 @@ async def cancel_playlist(route: str, job_id: str) -> BlastJobResult:
     job.track_match_pending_choice = None
     job.new_kids_pending_choice = None
     job.discography_pending_choice = None
+    job.release_check_pending_choice = None
     job.queue_pending_choice = None
     job.queue_3_pending_choice = None
     job.pending_choice = None

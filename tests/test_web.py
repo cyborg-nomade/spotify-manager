@@ -167,9 +167,6 @@ def test_blast_and_daily_controls_support_cancellation_and_release_restore(
     assert 'id="dailyMindRadioDryRun" checked' in response.text
     assert 'id="blastArtistsProgress"' in response.text
     assert 'from "/cockpit/assets/recovery-v1.js"' in response.text
-    assert "spotify-manager-release-check-state-v1" in response.text
-    assert "reconcileReleaseCheckState" in response.text
-    assert "await syncReleaseCheckStateCache()" in response.text
 
 
 def test_cockpit_exposes_shared_state_controls(client: TestClient) -> None:
@@ -554,11 +551,9 @@ def test_main_page_places_playlist_routines_in_expected_order(
     assert "foundArtJob.restore();" in response.text
     assert 'id="releaseCheckDryRun" checked' in response.text
     assert 'data-action="startReleaseCheck"' in response.text
-    assert 'data-action="releaseCheckSearch"' in response.text
-    assert 'data-action="releaseCheckChoice"' in response.text
-    assert '"/commands/check-new-releases-jobs/"' in response.text
-    assert "job.release_check_pending_choice" in response.text
-    assert "restoreActiveReleaseCheckJobs();" in response.text
+    assert 'from "/cockpit/assets/release-check-v1.js"' in response.text
+    assert "await reconcileReleaseCheckState();" in response.text
+    assert "releaseCheckJob.restore();" in response.text
     assert 'id="discographyDryRun" checked' in response.text
     assert 'data-action="startDiscography"' in response.text
     assert 'from "/cockpit/assets/discographies-v1.js"' in response.text
@@ -710,6 +705,3 @@ def test_main_page_preserves_the_signal_board_and_routine_controls(
     assert 'q.set("reference", reference)' in response.text
     assert 'api("/tracks/scrobbles?" + q.toString())' in response.text
     assert "actions.trackScrobble" in response.text
-    assert 'data-choice="skip-artist">Skip permanently</button>' in response.text
-    assert 'data-choice="pending">Keep pending</button>' in response.text
-    assert "choice.unattached_single" in response.text

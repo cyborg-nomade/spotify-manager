@@ -16,6 +16,7 @@ COCKPIT_ASSETS = frozenset(
         "album-discovery-v1.js",
         "discovery-v1.js",
         "discographies-v1.js",
+        "release-check-v1.js",
         "library-mirrors-v1.js",
         "queue-v1.js",
         "queue-3-v1.js",

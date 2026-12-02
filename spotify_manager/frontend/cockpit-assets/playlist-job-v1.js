@@ -206,6 +206,10 @@ export class PlaylistJob {
     this.#submission = null;
     this.#setStartBusy(true, label);
     try {
+      if (this.config.beforeLaunch) {
+        await this.config.beforeLaunch();
+        if (!this.#current(generation)) return;
+      }
       const query = parameters.toString();
       const path = this.#commandPath(command);
       const job = await api(query ? `${path}?${query}` : path, {
@@ -353,6 +357,10 @@ export class PlaylistJob {
     try {
       const job = await api(this.#jobUrl(id, command));
       if (!this.#current(generation)) return false;
+      if (this.config.afterPoll) {
+        await this.config.afterPoll();
+        if (!this.#current(generation)) return false;
+      }
       this.#present(job);
       if (isAnalysisActive(job.status)) {
         this.#timer = setTimeout(
