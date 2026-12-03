@@ -8,6 +8,12 @@ async function open(page, tab) {
   await page.getByRole("button", { name: "Unlock explorer" }).click();
 }
 
+function statusPage(url) {
+  return /^\/lastfm\/analytics\/playlist-export\/plans\/[a-f0-9]{32}$/.test(
+    url.pathname,
+  );
+}
+
 test("Spotify append requires review and keeps exact order and progress after reload", async ({
   page,
 }) => {
@@ -45,9 +51,98 @@ test("Spotify append requires review and keeps exact order and progress after re
     "https://open.spotify.com/playlist/" + "w".repeat(22),
   );
   await page.reload();
+  await page.route(
+    statusPage,
+    (route) =>
+      route.fulfill({ status: 503, json: { detail: "Status is busy." } }),
+    { times: 1 },
+  );
   await page.getByRole("button", { name: "Spotify export status" }).click();
+  await expect(dialog).toContainText("Checking Spotify export status again");
   await expect(dialog).toContainText("2 / 2 tracks confirmed");
   expect(confirmations).toBe(1);
+});
+
+test("returning to the app replaces a stalled export status read and shows completion", async ({
+  page,
+}) => {
+  await page.setViewportSize({ width: 390, height: 844 });
+  let confirmations = 0;
+  let reads = 0;
+  let releaseRead;
+  const pendingRead = new Promise((resolve) => (releaseRead = resolve));
+  await open(page, "playlist-preview");
+  await page
+    .getByRole("button", { name: "Review Spotify export", exact: true })
+    .click();
+  const dialog = page.getByRole("dialog", { name: "Export to Spotify" });
+  const prepared = page.waitForResponse(
+    (response) =>
+      new URL(response.url()).pathname ===
+        "/lastfm/analytics/playlist-export/plans" &&
+      response.request().method() === "POST",
+  );
+  await dialog.getByRole("button", { name: "Review exact additions" }).click();
+  const draft = await (await prepared).json();
+  await page.route("**/playlist-export/plans/*/confirm", (route) => {
+    confirmations++;
+    return route.fulfill({
+      json: {
+        ...draft.status,
+        stage: "running",
+        added: 1,
+        message: "Export in progress.",
+      },
+    });
+  });
+  await page.route(statusPage, async (route) => {
+    reads++;
+    if (reads === 1) {
+      await pendingRead;
+      await route.abort().catch(() => {});
+      return;
+    }
+    await route.fulfill({
+      json: {
+        ...draft,
+        status: {
+          ...draft.status,
+          stage: "complete",
+          added: 2,
+          message: "Export complete.",
+        },
+      },
+    });
+  });
+  try {
+    const table = await dialog
+      .locator("#spotify-export-items table")
+      .elementHandle();
+    const started = page.waitForRequest((request) =>
+      statusPage(new URL(request.url())),
+    );
+    await dialog
+      .getByRole("button", { name: "Confirm Spotify export" })
+      .click();
+    await expect(dialog).toContainText("1 / 2 tracks confirmed");
+    await started;
+    await page.evaluate(() => {
+      Object.defineProperty(document, "hidden", {
+        configurable: true,
+        value: true,
+      });
+      document.dispatchEvent(new Event("visibilitychange"));
+      Reflect.deleteProperty(document, "hidden");
+      document.dispatchEvent(new Event("visibilitychange"));
+    });
+    await expect(dialog).toContainText("2 / 2 tracks confirmed");
+    await expect(dialog).toContainText("Export complete.");
+    expect(await table.evaluate((element) => element.isConnected)).toBe(true);
+    expect(confirmations).toBe(1);
+    expect(reads).toBe(2);
+  } finally {
+    releaseRead();
+  }
 });
 
 test("Rediscover reviews a complete selected album before creating a private playlist", async ({

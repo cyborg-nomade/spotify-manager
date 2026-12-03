@@ -18,7 +18,7 @@ import { LibraryBridge } from "./library-bridge-v1.js";
 import { LibraryReview } from "./library-review-v1.js";
 import { PlaylistPreview } from "./playlist-view-v1.js";
 import { Rediscover } from "./rediscovery-view-v1.js";
-import * as spotifyExport from "./spotify-export-v1.js?v=19";
+import * as spotifyExport from "./spotify-export-v1.js?v=20";
 import { TagAtlas } from "./tag-atlas-v1.js";
 import { ArtistMap } from "./artist-map-v1.js";
 import { AlbumQuilt } from "./album-quilt-v1.js";
