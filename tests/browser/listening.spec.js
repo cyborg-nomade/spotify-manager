@@ -27,6 +27,12 @@ async function allTime(page) {
   );
 }
 
+async function downloadCSV(page, view) {
+  const pending = page.waitForEvent("download");
+  await page.locator(`[data-csv="${view}"]`).click();
+  return readFile(await (await pending).path(), "utf8");
+}
+
 test("shell is private, charts render, and entity records paginate", async ({
   page,
 }) => {
@@ -216,6 +222,100 @@ test("taste, discovery, and forgotten favorites have accessible tables", async (
     .click();
   await expect(page.locator("#detail-title")).toHaveText("Old Favorite");
   expect(failures).toEqual([]);
+});
+
+test("Taste exports raw counts in share mode and Discoveries exports the return denominators", async ({
+  page,
+}) => {
+  await unlock(page);
+  await allTime(page);
+  await page
+    .getByRole("button", { name: "Taste over time", exact: true })
+    .click();
+  await expect(page.locator("#workspace")).toHaveAttribute(
+    "aria-busy",
+    "false",
+  );
+  const weekly = page.waitForResponse((response) => {
+    const url = new URL(response.url());
+    return (
+      url.pathname === "/lastfm/analytics/evolution" &&
+      url.searchParams.get("grain") === "week"
+    );
+  });
+  const compared = page.waitForResponse(
+    (response) =>
+      new URL(response.url()).pathname === "/lastfm/analytics/comparison",
+  );
+  await page.getByLabel("Evolution bucket").selectOption("week");
+  const { data: evolution } = await (await weekly).json();
+  const { data: comparison } = await (await compared).json();
+  await expect(page.locator("#workspace")).toHaveAttribute(
+    "aria-busy",
+    "false",
+  );
+  await page.getByLabel("Evolution measure").selectOption("share");
+
+  const alpha = comparison.items.find((item) => item.name === "Alpha");
+  const first = evolution.breadth[0];
+  const exports = [
+    [
+      "Artist evolution data",
+      "evolution",
+      [evolution.buckets[0], ...evolution.series.map((item) => item.counts[0])],
+    ],
+    [
+      "Listening breadth data",
+      "breadth",
+      [
+        evolution.buckets[0],
+        first.artists,
+        first.tracks,
+        first.top_artist_share,
+      ],
+    ],
+    [
+      "Period comparison data",
+      "comparison",
+      [
+        alpha.name,
+        alpha.previous,
+        alpha.current,
+        alpha.previous_share,
+        alpha.current_share,
+      ],
+    ],
+  ];
+  for (const [label, view, expected] of exports) {
+    await page.getByText(label, { exact: true }).click();
+    const csv = await downloadCSV(page, view);
+    expect(csv).toContain('"Timezone","Europe/Berlin"');
+    expect(csv).toContain(expected.map((value) => `"${value}"`).join(","));
+  }
+
+  const cohorts = page.waitForResponse(
+    (response) =>
+      new URL(response.url()).pathname === "/lastfm/analytics/discovery",
+  );
+  await page.getByRole("button", { name: "Discoveries", exact: true }).click();
+  const { data: discovery } = await (await cohorts).json();
+  await expect(page.locator("#discovery-table")).toContainText("pending");
+  const pending = discovery.cohorts.find(
+    (item) => item.eligible_90 < item.artists,
+  );
+  const row = [
+    pending.month,
+    pending.artists,
+    pending.eligible_7,
+    pending.returned_7,
+    pending.eligible_30,
+    pending.returned_30,
+    pending.eligible_90,
+    pending.returned_90,
+  ];
+  const csv = await downloadCSV(page, "discovery");
+  expect(csv).toContain('"Eligible 90 days","Returned 90 days"');
+  expect(csv).toContain(row.map((value) => `"${value}"`).join(","));
 });
 
 test("dates and selected entities restore from the URL", async ({ page }) => {

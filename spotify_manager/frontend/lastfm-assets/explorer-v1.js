@@ -10,6 +10,8 @@ import {
 import * as charts from "./charts-v1.js?v=12";
 import { ListeningDetails } from "./listening-details-v1.js";
 import * as overview from "./overview-v1.js";
+import * as taste from "./taste-v1.js";
+import * as discoveries from "./discoveries-v1.js";
 import * as scrobbleMap from "./scrobble-map-v1.js";
 import * as library from "./library-v1.js?v=15";
 import * as playlist from "./playlist-preview-v1.js?v=20";
@@ -29,7 +31,6 @@ import {
   percent,
   recordedTime,
   renderTable,
-  returnRate,
 } from "./tables-v1.js?v=7";
 
 const $ = (id) => document.getElementById(id);
@@ -1199,7 +1200,7 @@ async function loadSelection(recoverVersion = true) {
       );
     if (state.tab === "taste")
       tasks.push(
-        analytics("evolution", { grain: $("grain").value }),
+        analytics("evolution", taste.evolutionQuery()),
         analytics("comparison"),
       );
     if (state.tab === "discovery") tasks.push(analytics("discovery"));
@@ -1312,15 +1313,11 @@ function renderView(results) {
   if (state.tab === "taste") {
     state.data.evolution = results[0];
     state.data.comparison = results[1];
-    charts.evolution(results[0], $("evolution-mode").value, ctx);
-    charts.breadth(results[0], ctx);
-    charts.comparison(results[1], ctx);
-    renderTasteTables();
+    taste.render(results[0], results[1], ctx);
   }
   if (state.tab === "discovery") {
     state.data.discovery = results[0];
-    charts.discoveries(results[0], ctx);
-    renderDiscovery();
+    discoveries.render(results[0], ctx);
   }
   if (state.tab === "rediscovery") {
     state.data.rediscovery = results[0];
@@ -1484,74 +1481,6 @@ async function selectPeriod(start, end) {
   await details.openRecords();
 }
 
-function renderTasteTables() {
-  const evolution = state.data.evolution;
-  renderTable(
-    "evolution-table",
-    ["Period", ...evolution.series.map((item) => item.name)],
-    evolution.buckets.map((bucket, index) => [
-      bucket,
-      ...evolution.series.map((item) => number(item.counts[index])),
-    ]),
-  );
-  renderTable(
-    "breadth-table",
-    ["Period", "Artists", "Tracks", "Top-artist share"],
-    evolution.buckets.map((bucket, index) => [
-      bucket,
-      number(evolution.breadth[index].artists),
-      number(evolution.breadth[index].tracks),
-      percent(evolution.breadth[index].top_artist_share),
-    ]),
-  );
-  const comparison = state.data.comparison;
-  $("comparison-description").textContent =
-    `Selected period: ${number(comparison.current_total)} plays. Previous period ${comparison.previous_start} → ${comparison.previous_end}: ${number(comparison.previous_total)} plays.${comparison.previous_covered ? "" : " The earlier period extends beyond fully observed source coverage."} The table shows count and share changes separately.`;
-  renderTable(
-    "comparison-table",
-    [
-      "Artist",
-      "Previous plays",
-      "Selected plays",
-      "Previous share",
-      "Selected share",
-      "Share change (pp)",
-    ],
-    comparison.items.map((item) => [
-      entityButton(item, "artist"),
-      number(item.previous),
-      number(item.current),
-      percent(item.previous_share),
-      percent(item.current_share),
-      ((item.current_share - item.previous_share) * 100).toFixed(1),
-    ]),
-  );
-}
-
-function renderDiscovery() {
-  const data = state.data.discovery;
-  $("discovery-description").textContent = data.observed_through
-    ? `Follow-up uses complete calendar days through ${data.observed_through}. Pending artists are excluded from each return-rate denominator; a partial latest day is not treated as complete.`
-    : "No recorded artists in this publication.";
-  renderTable(
-    "discovery-table",
-    [
-      "First-observed month",
-      "Artists",
-      "7-day returns",
-      "30-day returns",
-      "90-day returns",
-    ],
-    data.cohorts.map((item) => [
-      item.month,
-      number(item.artists),
-      returnRate(item.returned_7, item.eligible_7, item.artists),
-      returnRate(item.returned_30, item.eligible_30, item.artists),
-      returnRate(item.returned_90, item.eligible_90, item.artists),
-    ]),
-  );
-}
-
 function renderRediscovery() {
   const data = state.data.rediscovery;
   $("rediscovery-description").textContent =
@@ -1705,6 +1634,14 @@ function exportData(name) {
   if (name === "scrobble-map")
     return scrobbleMap.exportMap(data.scrobbleMap, context());
 
+  if (name === "evolution")
+    return taste.exportEvolution(data.evolution, context());
+  if (name === "breadth") return taste.exportBreadth(data.evolution, context());
+  if (name === "comparison")
+    return taste.exportComparison(data.comparison, context());
+  if (name === "discovery")
+    return discoveries.exportCohorts(data.discovery, context());
+
   let headers = [],
     rows = [];
   if (name === "origins" && data.origins?.items) {
@@ -1760,60 +1697,6 @@ function exportData(name) {
       "Reviewed at (UTC)",
     ];
     rows = library.csv(data.library, context());
-  }
-  if (name === "evolution" && data.evolution) {
-    headers = ["Period", ...data.evolution.series.map((item) => item.name)];
-    rows = data.evolution.buckets.map((bucket, index) => [
-      bucket,
-      ...data.evolution.series.map((item) => item.counts[index]),
-    ]);
-  }
-  if (name === "breadth" && data.evolution) {
-    headers = ["Period", "Artists", "Tracks", "Top artist share"];
-    rows = data.evolution.buckets.map((bucket, index) => [
-      bucket,
-      data.evolution.breadth[index].artists,
-      data.evolution.breadth[index].tracks,
-      data.evolution.breadth[index].top_artist_share,
-    ]);
-  }
-  if (name === "comparison" && data.comparison) {
-    headers = [
-      "Artist",
-      "Previous plays",
-      "Selected plays",
-      "Previous share",
-      "Selected share",
-    ];
-    rows = data.comparison.items.map((item) => [
-      item.name,
-      item.previous,
-      item.current,
-      item.previous_share,
-      item.current_share,
-    ]);
-  }
-  if (name === "discovery" && data.discovery) {
-    headers = [
-      "Month",
-      "Artists",
-      "Eligible 7 days",
-      "Returned 7 days",
-      "Eligible 30 days",
-      "Returned 30 days",
-      "Eligible 90 days",
-      "Returned 90 days",
-    ];
-    rows = data.discovery.cohorts.map((item) => [
-      item.month,
-      item.artists,
-      item.eligible_7,
-      item.returned_7,
-      item.eligible_30,
-      item.returned_30,
-      item.eligible_90,
-      item.returned_90,
-    ]);
   }
   if (name === "rediscovery" && data.rediscovery) {
     headers = [
@@ -2118,14 +2001,9 @@ $("rhythm-mode").addEventListener("change", () =>
   overview.renderRhythm(state.data.activity, context()),
 );
 $("grain").addEventListener("change", () => loadSelection());
-$("evolution-mode").addEventListener("change", () => {
-  if (state.data.evolution)
-    charts.evolution(
-      state.data.evolution,
-      $("evolution-mode").value,
-      context(),
-    );
-});
+$("evolution-mode").addEventListener("change", () =>
+  taste.renderEvolution(state.data.evolution, context()),
+);
 $("rediscovery-filters").addEventListener("submit", (event) => {
   event.preventDefault();
   loadSelection();
