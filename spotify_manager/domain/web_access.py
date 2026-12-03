@@ -58,6 +58,7 @@ LISTENING_ASSETS = frozenset(
         "origins-v1.js",
         "quilt-v1.js",
         "sessions-v1.js",
+        "sessions-view-v1.js",
         "world-110m-v1.geojson",
         "NATURAL-EARTH-NOTICE.txt",
         "tables-v1.js",

@@ -168,6 +168,59 @@ test("group and original-record pages work independently and artist history rema
   await expect(page.locator("#detail")).toBeVisible();
 });
 
+test("a failed session record page keeps the visible records and retries the same page", async ({
+  page,
+}) => {
+  await unlockSessions(page);
+  await apply(page, "60", "2");
+  let release;
+  const pending = new Promise((resolve) => {
+    release = resolve;
+  });
+  let attempts = 0;
+  await page.route("**/sessions/*/records?**", async (route) => {
+    const url = new URL(route.request().url());
+    url.searchParams.set("limit", "1");
+    if (url.searchParams.get("page") !== "2" || ++attempts > 1)
+      return route.continue({ url: url.href });
+    await pending;
+    await route.fulfill({ status: 503, json: { detail: "Read failed" } });
+  });
+  await page.locator("#sessions-table [data-session]").click();
+  await expect(page.locator("#session-record-page")).toContainText(
+    "Page 1 of 2",
+  );
+  const rows = page.locator("#session-records-table");
+  const firstPage = await rows.innerText();
+  const next = page.locator("#session-record-next");
+  const recordExport = '[data-session-export="records"]';
+  await next.click();
+  await expect(next).toBeDisabled();
+  await expect(next).toBeFocused();
+  await expect(page.locator(recordExport)).toBeDisabled();
+  await next.evaluate((button) => button.click());
+  release();
+  await expect(page.locator("#session-record-status")).toContainText(
+    "Retry the same page",
+  );
+  expect(attempts).toBe(1);
+  expect(await rows.innerText()).toBe(firstPage);
+  await expect(page.locator("#session-record-page")).toContainText(
+    "Page 1 of 2",
+  );
+  const csv = await readFile(
+    await download(page, recordExport, "retained.csv"),
+    "utf8",
+  );
+  expect(csv).toContain("Chronological record page 1");
+  await next.click();
+  await expect(page.locator("#session-record-page")).toContainText(
+    "Page 2 of 2",
+  );
+  await expect(rows).toContainText("=formula");
+  expect(attempts).toBe(2);
+});
+
 test("mobile empty results, invalid linked options and record failures stay recoverable", async ({
   page,
 }) => {
