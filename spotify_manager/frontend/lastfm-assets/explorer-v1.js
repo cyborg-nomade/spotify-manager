@@ -21,7 +21,7 @@ import * as spotifyExport from "./spotify-export-v1.js?v=19";
 import * as tags from "./tags-v1.js?v=12";
 import * as origins from "./origins-v1.js?v=12";
 import * as quilt from "./quilt-v1.js?v=10";
-import * as sessions from "./sessions-v1.js?v=12";
+import { ListeningSessions } from "./sessions-view-v1.js";
 import {
   download,
   element,
@@ -41,11 +41,6 @@ const state = {
   metadata: null,
   snapshot: null,
   ...readSelection(parameters),
-  sessionPage: 1,
-  sessionRecordPage: 1,
-  sessionContext: null,
-  sessionController: null,
-  sessionDetail: null,
   rankingPage: 1,
   libraryPage: 1,
   libraryForce: false,
@@ -74,6 +69,13 @@ const details = new ListeningDetails(state, {
 });
 
 const capsule = new TimeCapsule(state, { context, revisit: revisitEra });
+
+const sessionView = new ListeningSessions(state, {
+  parameters,
+  read: analytics,
+  context,
+  reload: loadSelection,
+});
 
 function context() {
   return {
@@ -109,9 +111,7 @@ function showLogin(message = "") {
   closeLibraryReview();
   state.controller?.abort();
   quilt.reset();
-  sessions.reset();
-  state.sessionController?.abort();
-  state.sessionDetail = null;
+  sessionView.clear();
   details.invalidate();
   clearTimeout(state.pollTimer);
   clearTimeout(state.libraryTimer);
@@ -1115,16 +1115,10 @@ function loading(value) {
   for (const tab of listeningViews) $("tab-" + tab).inert = value;
   document
     .querySelectorAll(
-      '[data-csv]:not([data-csv="records"]),[data-chart-export],[data-quilt-export],[data-session-export]',
+      '[data-csv]:not([data-csv="records"]),[data-chart-export],[data-quilt-export]',
     )
     .forEach((button) => (button.disabled = value));
-  if (!value && state.tab === "sessions") {
-    document.querySelectorAll("[data-session-export]").forEach((button) => {
-      button.disabled =
-        !state.data.sessions ||
-        (button.dataset.sessionExport === "records" && !state.sessionDetail);
-    });
-  }
+  sessionView.setLoading(value);
   if (!value && state.tab === "library") {
     $("library-export").disabled = !state.data.library?.items;
     document.querySelector('[data-chart-export="library"]').disabled =
@@ -1168,9 +1162,7 @@ async function loadSelection(recoverVersion = true) {
   state.controller?.abort();
   quilt.reset();
   state.quiltAutoPending = false;
-  sessions.reset();
-  state.sessionController?.abort();
-  state.sessionDetail = null;
+  sessionView.clear();
   details.invalidate();
   const revision = ++state.revision;
   state.controller = new AbortController();
@@ -1182,14 +1174,7 @@ async function loadSelection(recoverVersion = true) {
     state.hour = null;
   }
   configure();
-  const sessionContext = JSON.stringify(
-    query({ gap_minutes: $("session-gap").value }),
-  );
-  if (state.sessionContext && state.sessionContext !== sessionContext) {
-    state.selectedSession = null;
-    state.sessionPage = 1;
-  }
-  state.sessionContext = sessionContext;
+  sessionView.prepareSelection();
   persistSelection(state);
   loading(true);
   try {
@@ -1217,15 +1202,13 @@ async function loadSelection(recoverVersion = true) {
     if (state.tab === "tags") tasks.push(loadTags());
     if (state.tab === "origins") tasks.push(loadOrigins());
     if (state.tab === "quilt") tasks.push(loadQuilt());
-    if (state.tab === "sessions")
-      tasks.push(analytics("sessions", sessionQuery()));
+    if (state.tab === "sessions") tasks.push(sessionView.load());
     if (state.tab === "scrobble-map") tasks.push(analytics("scrobble-map"));
     const results = await Promise.all(tasks);
     if (revision !== state.revision) return;
     overview.renderMetrics(results[0]);
     renderView(results.slice(1));
-    if (state.tab === "sessions" && state.selectedSession !== null)
-      await loadSessionRecords();
+    if (state.tab === "sessions") await sessionView.restoreRecords();
     if (revision === state.revision) await details.refreshSelection();
   } catch (error) {
     if (
@@ -1263,10 +1246,7 @@ function renderView(results) {
     state.data.scrobbleMap = results[0];
     scrobbleMap.render(results[0], ctx);
   }
-  if (state.tab === "sessions") {
-    state.data.sessions = results[0];
-    sessions.render(results[0], ctx);
-  }
+  if (state.tab === "sessions") sessionView.render(results[0]);
   if (state.tab === "quilt") {
     state.data.quilt = results[0];
     charts.clearCharts();
@@ -1371,96 +1351,6 @@ function renderRediscovery() {
       number(item.days_since_last),
     ]),
   );
-}
-
-function boundedInteger(value, minimum, maximum, fallback) {
-  const number = Number(value);
-  return Number.isInteger(number) && number >= minimum && number <= maximum
-    ? number
-    : fallback;
-}
-
-function sessionQuery() {
-  return {
-    gap_minutes: $("session-gap").value,
-    minimum_plays: $("session-minimum").value,
-    order: $("session-order").value,
-    page: state.sessionPage,
-    limit: 25,
-  };
-}
-
-function closeSession() {
-  state.sessionController?.abort();
-  state.selectedSession = null;
-  state.sessionDetail = null;
-  $("session-detail").hidden = true;
-  $("session-records-table").replaceChildren();
-  document.querySelector('[data-session-export="records"]').disabled = true;
-  persistSelection(state);
-}
-
-async function loadSessionRecords(scroll = false) {
-  state.sessionController?.abort();
-  if (
-    state.selectedSession === null ||
-    !state.authenticated ||
-    state.tab !== "sessions"
-  )
-    return;
-  const selected = state.selectedSession;
-  const revision = state.revision;
-  state.sessionController = new AbortController();
-  const signal = state.sessionController.signal;
-  state.sessionDetail = null;
-  $("session-detail").hidden = false;
-  $("session-records-table").replaceChildren();
-  $("session-record-status").textContent = "Loading recorded session rows…";
-  document.querySelector('[data-session-export="records"]').disabled = true;
-  persistSelection(state);
-  try {
-    const data = await analytics(
-      `sessions/${selected}/records`,
-      {
-        gap_minutes: $("session-gap").value,
-        page: state.sessionRecordPage,
-        limit: 50,
-      },
-      signal,
-    );
-    if (
-      signal.aborted ||
-      revision !== state.revision ||
-      selected !== state.selectedSession
-    )
-      return;
-    state.sessionDetail = data;
-    sessions.renderRecords(data, context());
-    document.querySelector('[data-session-export="records"]').disabled = false;
-    if (scroll) $("session-detail").scrollIntoView({ block: "start" });
-  } catch (error) {
-    if (signal.aborted || revision !== state.revision || error.status === 401)
-      return;
-    $("session-record-status").textContent =
-      error.status === 404
-        ? "This session is absent from the selected records and gap. Choose a session from the list."
-        : "Session records are unavailable. Choose the session again to retry.";
-  }
-}
-
-async function exportSessions(kind) {
-  const data = state.data.sessions;
-  if (!data) return;
-  if (!["starts", "sizes"].includes(kind)) {
-    sessions.csv(kind, data, context(), state.sessionDetail);
-    return;
-  }
-  try {
-    await sessions.png(kind, data, context());
-  } catch {
-    $("session-coverage").textContent =
-      "The chart image could not be exported. Retry or export its complete data CSV.";
-  }
 }
 
 function rediscoveryQuery() {
@@ -1916,36 +1806,6 @@ $("library-review").addEventListener("close", () => {
 document.addEventListener("listening-auth-required", () =>
   showLogin("Enter your app password to continue."),
 );
-$("session-filters").addEventListener("submit", (event) => {
-  event.preventDefault();
-  state.sessionPage = 1;
-  closeSession();
-  loadSelection();
-});
-$("session-order").addEventListener("change", () => {
-  if ($("session-filters").reportValidity()) {
-    state.sessionPage = 1;
-    loadSelection();
-  }
-});
-$("session-previous").addEventListener("click", () => {
-  state.sessionPage--;
-  loadSelection();
-});
-$("session-next").addEventListener("click", () => {
-  state.sessionPage++;
-  loadSelection();
-});
-$("session-record-previous").addEventListener("click", () => {
-  state.sessionRecordPage--;
-  loadSessionRecords();
-});
-$("session-record-next").addEventListener("click", () => {
-  state.sessionRecordPage++;
-  loadSessionRecords();
-});
-$("session-close").addEventListener("click", closeSession);
-
 $("quilt-filters").addEventListener("submit", (event) => {
   event.preventDefault();
   loadSelection();
@@ -2029,11 +1889,6 @@ document.addEventListener("click", (event) => {
     applyPreset(button.dataset.preset);
     loadSelection();
   }
-  if (button?.dataset.session) {
-    state.selectedSession = button.dataset.session;
-    state.sessionRecordPage = 1;
-    loadSessionRecords(true);
-  }
   if (button?.dataset.tab) {
     if (state.tab === "playlist-preview" && button.dataset.tab !== state.tab)
       state.playlistDestination = "new";
@@ -2066,8 +1921,6 @@ document.addEventListener("click", (event) => {
   if (chartExport === "anniversaries" || chartExport === "eras")
     capsule.exportChart(chartExport);
   else if (chartExport) charts.exportChart(chartExport, context());
-  if (button?.dataset.sessionExport && state.data.sessions)
-    exportSessions(button.dataset.sessionExport);
   if (button?.dataset.csv && button.dataset.csv !== "records")
     exportData(button.dataset.csv);
   if (!event.target.closest(".artist-control"))
@@ -2162,21 +2015,6 @@ if (/^(unknown|other|[0-9a-f]{64})$/.test(parameters.get("tag") || "")) {
   );
   $("tag-filter").value = parameters.get("tag");
 }
-$("session-gap").value = boundedInteger(
-  parameters.get("session_gap"),
-  1,
-  240,
-  30,
-);
-$("session-minimum").value = boundedInteger(
-  parameters.get("session_min"),
-  1,
-  100000000,
-  1,
-);
-$("session-order").value =
-  parameters.get("session_order") === "plays" ? "plays" : "recent";
-
 $("quilt-size").value = ["9", "16", "25", "49"].includes(
   parameters.get("quilt_size"),
 )
