@@ -46,6 +46,7 @@ LISTENING_ASSETS = frozenset(
         "overview-v1.js",
         "taste-v1.js",
         "discoveries-v1.js",
+        "time-capsule-v1.js",
         "scrobble-map-v1.js",
         "charts-v1.js",
         "eras-v1.js",

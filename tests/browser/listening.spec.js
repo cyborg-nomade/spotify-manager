@@ -609,6 +609,63 @@ test("time capsule restores its reference, exports both views, and opens anniver
   expect(failures).toEqual([]);
 });
 
+test("Time Capsule refreshes grouped periods and keeps the full archive in anniversary exports", async ({
+  page,
+}) => {
+  await unlock(page);
+  await allTime(page);
+  await page.getByRole("button", { name: "Time capsule", exact: true }).click();
+  await expect(page.locator("#eras-table table")).toBeVisible();
+  await page.getByLabel("Group similar periods", { exact: true }).check();
+  await page.locator("#era-threshold").focus();
+  await page.keyboard.press("End");
+  await page.locator("#era-reference").selectOption("2023-02");
+
+  const from = "2024-01-01";
+  const to = "2024-03-31";
+  await page.locator("#from").fill(from);
+  await page.locator("#to").fill(to);
+  const archiveRequest = page.waitForResponse(
+    (response) =>
+      new URL(response.url()).pathname === "/lastfm/analytics/on-this-day",
+  );
+  await page
+    .getByRole("button", { name: "Apply filters", exact: true })
+    .click();
+  const { data: archive } = await (await archiveRequest).json();
+  await expect(page.locator("#workspace")).toHaveAttribute(
+    "aria-busy",
+    "false",
+  );
+  const reference = page.locator("#era-reference");
+  expect(
+    await reference
+      .locator("option")
+      .evaluateAll((options) => options.map((option) => option.value).sort()),
+  ).toEqual(["2024-01", "2024-02", "2024-03"]);
+  await expect(reference).toHaveValue(/^2024-/);
+  await expect(page.locator("#era-grouped")).toBeChecked();
+  await expect(page.locator("#era-threshold")).toHaveValue("100");
+
+  const eras = await downloadCSV(page, "eras");
+  expect(eras).toContain(`"From","${from}"`);
+  expect(eras).toContain('"Highlight minimum (%)","100"');
+  expect(eras).toContain(
+    '"Period ordering","Grouped by similarity (average linkage)"',
+  );
+  expect(eras).not.toContain('"2023-02"');
+  const anniversaries = await downloadCSV(page, "anniversaries");
+  expect(archive.observed_from).not.toBe(from);
+  expect(anniversaries).toContain(`"From","${archive.observed_from}"`);
+  expect(anniversaries).toContain(`"Through","${to}"`);
+
+  const chart = page.waitForEvent("download");
+  await page.getByRole("button", { name: "Download On This Day PNG" }).click();
+  expect((await chart).suggestedFilename()).toBe(
+    `listening-anniversaries-${archive.observed_from}-${to}.png`,
+  );
+});
+
 test("time capsule handles long and empty ranges, safe names, and mobile period navigation", async ({
   page,
 }) => {
