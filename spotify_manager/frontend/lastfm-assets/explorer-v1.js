@@ -20,8 +20,7 @@ import * as rediscovery from "./rediscovery-v1.js?v=19";
 import * as spotifyExport from "./spotify-export-v1.js?v=19";
 import { TagAtlas } from "./tag-atlas-v1.js";
 import { ArtistMap } from "./artist-map-v1.js";
-import { isTemporaryLookupStatusError } from "./lookup-status-v1.js";
-import * as quilt from "./quilt-v1.js?v=10";
+import { AlbumQuilt } from "./album-quilt-v1.js";
 import { ListeningSessions } from "./sessions-view-v1.js";
 import {
   download,
@@ -50,8 +49,6 @@ const state = {
   playlistPage: 1,
   playlistDestination: "new",
   playlistScope: null,
-  quiltTimer: null,
-  quiltAutoPending: false,
   data: {},
   controller: null,
   pollTimer: null,
@@ -84,6 +81,14 @@ const tagView = new TagAtlas(state, {
 });
 
 const mapView = new ArtistMap(state, {
+  parameters,
+  request,
+  analytics,
+  context,
+  reload: loadSelection,
+});
+
+const quiltView = new AlbumQuilt(state, {
   parameters,
   request,
   analytics,
@@ -124,14 +129,13 @@ function showLogin(message = "") {
   spotifyExport.lock();
   closeLibraryReview();
   state.controller?.abort();
-  quilt.reset();
+  quiltView.clear();
   sessionView.clear();
   details.invalidate();
   clearTimeout(state.pollTimer);
   clearTimeout(state.libraryTimer);
   tagView.clear();
   mapView.clear();
-  clearTimeout(state.quiltTimer);
   localStorage.removeItem("sm_pw");
   charts.clearCharts();
   details.close();
@@ -709,153 +713,6 @@ function reloadTagFilters() {
   loadSelection();
 }
 
-function quiltQuery() {
-  return { size: $("quilt-size").value, q: $("quilt-search").value };
-}
-
-async function loadQuilt(recoverMetadata = true) {
-  try {
-    const status = await request(
-      "/lastfm/analytics/quilt/status",
-      null,
-      state.controller.signal,
-    );
-    const data = await analytics("quilt", {
-      ...quiltQuery(),
-      metadata_snapshot: status.metadata_snapshot,
-    });
-    return { ...data, lookup: status };
-  } catch (error) {
-    if (error.status === 409 && error.conflict === "covers") {
-      if (recoverMetadata) return loadQuilt(false);
-      return {
-        unavailable:
-          "Cover metadata changed repeatedly. Your listening history remains available; reload the quilt shortly.",
-      };
-    }
-    if (error.name === "AbortError" || [401, 409].includes(error.status))
-      throw error;
-    return {
-      unavailable:
-        "Cached cover metadata is unavailable. Your listening history remains available; retry this view later.",
-    };
-  }
-}
-
-function scheduleQuiltPoll(delay = 2000) {
-  clearTimeout(state.quiltTimer);
-  state.quiltTimer = setTimeout(pollQuiltLookup, delay);
-}
-
-function appliedQuiltQuery() {
-  const { size, search } = state.data.quilt.options;
-  return { size, q: search };
-}
-
-async function updateQuiltArtwork(status, signal) {
-  const data = await analytics(
-    "quilt",
-    { ...appliedQuiltQuery(), metadata_snapshot: status.metadata_snapshot },
-    signal,
-  );
-  if (signal.aborted || state.tab !== "quilt") return;
-  state.data.quilt = { ...data, lookup: status };
-  quilt.render(state.data.quilt, context(), state.password, signal);
-}
-
-async function prefetchQuiltArtwork(signal) {
-  state.quiltAutoPending = false;
-  if (!state.data.quilt?.items?.some((item) => !item.artwork)) return;
-  $("quilt-fetch").disabled = true;
-  try {
-    const status = await request(
-      "/lastfm/analytics/quilt/prefetch",
-      query(appliedQuiltQuery()),
-      signal,
-      "POST",
-    );
-    if (signal.aborted || state.tab !== "quilt") return;
-    quilt.progress(status);
-    if (
-      ["running", "cancelling"].includes(status.state) ||
-      status.metadata_snapshot !== state.data.quilt.metadata_snapshot
-    )
-      scheduleQuiltPoll();
-  } catch (error) {
-    if (signal.aborted || state.tab !== "quilt" || error.status === 401) return;
-    quilt.progress(state.data.quilt.lookup);
-    $("quilt-progress").textContent =
-      "Last.fm could not start automatically. Use Fetch public album covers to try again.";
-  }
-}
-
-async function pollQuiltLookup() {
-  if (state.tab !== "quilt" || !state.authenticated) return;
-  const epoch = state.epoch;
-  const signal = state.controller.signal;
-  try {
-    const status = await request(
-      "/lastfm/analytics/quilt/status",
-      null,
-      signal,
-    );
-    if (epoch !== state.epoch || signal.aborted || state.tab !== "quilt")
-      return;
-    quilt.progress(status);
-    if (
-      !$("detail").open &&
-      state.data.quilt?.items &&
-      status.metadata_snapshot !== state.data.quilt?.metadata_snapshot
-    )
-      await updateQuiltArtwork(status, signal);
-    if (signal.aborted || state.tab !== "quilt") return;
-    if (["running", "cancelling"].includes(status.state) || $("detail").open)
-      scheduleQuiltPoll();
-    else if (state.quiltAutoPending) await prefetchQuiltArtwork(signal);
-  } catch (error) {
-    if (epoch !== state.epoch || signal.aborted || state.tab !== "quilt")
-      return;
-    if (error.status === 409 && error.conflict === "covers") {
-      scheduleQuiltPoll();
-      return;
-    }
-    if (isTemporaryLookupStatusError(error)) {
-      $("quilt-progress").textContent =
-        "Cover lookup progress is temporarily unavailable. Checking again…";
-      scheduleQuiltPoll(5000);
-    } else if (error.status !== 401 && error.name !== "AbortError") {
-      $("quilt-progress").textContent =
-        "Cover lookup progress could not be read. Reload the quilt to check again.";
-    }
-  }
-}
-
-async function quiltAction(cancel = false) {
-  try {
-    const parameters = cancel
-      ? null
-      : query({
-          ...appliedQuiltQuery(),
-          limit: $("quilt-batch-size").value,
-          force: $("quilt-force").checked,
-        });
-    const status = await request(
-      `/lastfm/analytics/quilt/${cancel ? "cancel" : "refresh"}`,
-      parameters,
-      undefined,
-      "POST",
-    );
-    if (!state.authenticated || state.tab !== "quilt") return;
-    quilt.progress(status);
-    scheduleQuiltPoll();
-  } catch (error) {
-    if (error.status !== 401)
-      $("quilt-progress").textContent =
-        error.message ||
-        "Cover lookup could not start. Cached artwork remains available.";
-  }
-}
-
 function showTab() {
   for (const tab of listeningViews) $("tab-" + tab).hidden = state.tab !== tab;
   document.querySelectorAll("[data-tab]").forEach((button) => {
@@ -926,10 +783,7 @@ function loading(value) {
       !state.data.library?.items;
   }
   if (!value && state.tab === "tags") tagView.syncExports();
-  if (!value && state.tab === "quilt") {
-    $("quilt-png").disabled = !state.data.quilt?.items?.length;
-    $("quilt-csv").disabled = !state.data.quilt?.items;
-  }
+  if (!value && state.tab === "quilt") quiltView.syncExports();
   if (!value && state.tab === "origins") mapView.syncExports();
 }
 
@@ -949,10 +803,8 @@ async function loadSelection(recoverVersion = true) {
   clearTimeout(state.libraryTimer);
   tagView.clear();
   mapView.clear();
-  clearTimeout(state.quiltTimer);
   state.controller?.abort();
-  quilt.reset();
-  state.quiltAutoPending = false;
+  quiltView.clear();
   sessionView.clear();
   details.invalidate();
   const revision = ++state.revision;
@@ -993,7 +845,8 @@ async function loadSelection(recoverVersion = true) {
     if (state.tab === "tags") tasks.push(tagView.load(state.controller.signal));
     if (state.tab === "origins")
       tasks.push(mapView.load(state.controller.signal));
-    if (state.tab === "quilt") tasks.push(loadQuilt());
+    if (state.tab === "quilt")
+      tasks.push(quiltView.load(state.controller.signal));
     if (state.tab === "sessions") tasks.push(sessionView.load());
     if (state.tab === "scrobble-map") tasks.push(analytics("scrobble-map"));
     const results = await Promise.all(tasks);
@@ -1040,15 +893,8 @@ function renderView(results) {
   }
   if (state.tab === "sessions") sessionView.render(results[0]);
   if (state.tab === "quilt") {
-    state.data.quilt = results[0];
     charts.clearCharts();
-    quilt.render(results[0], ctx, state.password, state.controller.signal);
-    state.quiltAutoPending = Boolean(results[0].lookup?.cache_available);
-    if (["running", "cancelling"].includes(results[0].lookup?.state)) {
-      scheduleQuiltPoll();
-    } else if (state.quiltAutoPending) {
-      void prefetchQuiltArtwork(state.controller.signal);
-    }
+    quiltView.render(results[0], state.controller.signal);
   }
   if (state.tab === "origins") mapView.render(results[0]);
   if (state.tab === "tags") tagView.render(results[0]);
@@ -1531,35 +1377,6 @@ $("library-review").addEventListener("close", () => {
 document.addEventListener("listening-auth-required", () =>
   showLogin("Enter your app password to continue."),
 );
-$("quilt-filters").addEventListener("submit", (event) => {
-  event.preventDefault();
-  loadSelection();
-});
-$("quilt-size").addEventListener("change", () => loadSelection());
-$("quilt-labels").addEventListener("change", () => {
-  quilt.labels();
-  persistSelection(state);
-});
-$("quilt-fetch").addEventListener("click", () => quiltAction());
-$("quilt-cancel").addEventListener("click", () => quiltAction(true));
-$("quilt-retry").addEventListener("click", () => loadSelection());
-$("quilt-csv").addEventListener("click", () => {
-  if (state.data.quilt?.items) quilt.csv(state.data.quilt, context());
-});
-$("quilt-png").addEventListener("click", async () => {
-  if (!state.data.quilt?.items?.length) return;
-  $("quilt-png").disabled = true;
-  try {
-    await quilt.png(state.data.quilt, context());
-  } catch {
-    $("quilt-images").textContent =
-      "The image export could not finish. Retry or export the complete quilt CSV.";
-  } finally {
-    $("quilt-png").disabled =
-      !state.authenticated || !state.data.quilt?.items?.length;
-  }
-});
-
 $("scrobble-map-period").addEventListener("change", () =>
   scrobbleMap.renderHours(state.data.scrobbleMap),
 );
@@ -1672,12 +1489,4 @@ $("revisit-weeks").value = Math.max(
 $("revisit-from").value = parameters.get("revisit_from") || "";
 $("revisit-to").value = parameters.get("revisit_to") || "";
 rediscovery.configureDates();
-$("quilt-size").value = ["9", "16", "25", "49"].includes(
-  parameters.get("quilt_size"),
-)
-  ? parameters.get("quilt_size")
-  : "16";
-$("quilt-search").value = (parameters.get("quilt_q") || "").slice(0, 100);
-$("quilt-labels").checked = parameters.get("quilt_labels") !== "false";
-
 authenticate();

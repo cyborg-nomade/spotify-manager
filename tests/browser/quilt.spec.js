@@ -165,6 +165,47 @@ test("cover updates preserve visible tiles, focus, and already loaded images", a
   expect(imageRequests.filter((key) => before.includes(key))).toEqual([]);
 });
 
+test("a late cover lookup response cannot change a newly selected quilt", async ({
+  page,
+}) => {
+  await openQuilt(page);
+  let releaseLookup;
+  const pendingLookup = new Promise((resolve) => (releaseLookup = resolve));
+  await page.route("**/lastfm/analytics/quilt/refresh?*", async (route) => {
+    await pendingLookup;
+    await route.fulfill({
+      status: 503,
+      json: { detail: "The earlier cover request failed." },
+    });
+  });
+  const started = page.waitForRequest("**/lastfm/analytics/quilt/refresh?*");
+  await page.locator("#quilt-fetch").click();
+  await started;
+  try {
+    await page.locator("#quilt-size").selectOption("9");
+    const grid = page.locator("#quilt-grid");
+    await expect(grid.locator(".quilt-tile")).toHaveCount(9);
+    await expect(page.locator("#quilt-fetch")).toBeEnabled();
+    const progress = page.locator("#quilt-progress");
+    const currentMessage = await progress.textContent();
+    const response = page.waitForResponse(
+      "**/lastfm/analytics/quilt/refresh?*",
+    );
+    releaseLookup();
+    await (await response).finished();
+    await page.evaluate(
+      () =>
+        new Promise((resolve) =>
+          requestAnimationFrame(() => requestAnimationFrame(resolve)),
+        ),
+    );
+    await expect(progress).toHaveText(currentMessage);
+    await expect(page.locator("#quilt-png")).toBeEnabled();
+  } finally {
+    releaseLookup();
+  }
+});
+
 test("quilt inputs and actions align and Cancel matches Fetch", async ({
   page,
 }) => {
