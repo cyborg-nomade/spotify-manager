@@ -15,6 +15,8 @@ import * as taste from "./taste-v1.js";
 import * as discoveries from "./discoveries-v1.js";
 import * as scrobbleMap from "./scrobble-map-v1.js";
 import * as library from "./library-v1.js?v=15";
+import { LibraryBridge } from "./library-bridge-v1.js";
+import { LibraryReview } from "./library-review-v1.js";
 import * as playlist from "./playlist-preview-v1.js?v=20";
 import * as rediscovery from "./rediscovery-v1.js?v=19";
 import * as spotifyExport from "./spotify-export-v1.js?v=19";
@@ -42,10 +44,8 @@ const state = {
   snapshot: null,
   ...readSelection(parameters),
   rankingPage: 1,
-  libraryPage: 1,
   libraryForce: false,
   libraryTimer: null,
-  libraryReview: null,
   playlistPage: 1,
   playlistDestination: "new",
   playlistScope: null,
@@ -96,6 +96,22 @@ const quiltView = new AlbumQuilt(state, {
   reload: loadSelection,
 });
 
+const libraryView = new LibraryBridge(state, {
+  parameters,
+  analytics,
+  readPublication: readLibraryStatus,
+  context,
+  reload: loadSelection,
+  apply: reloadLibraryFilters,
+  refresh: refreshPublications,
+});
+
+const reviewView = new LibraryReview(state, {
+  request,
+  currentPublication: currentReviewPublication,
+  matchChanged: rediscovery.refreshMatch,
+});
+
 function context() {
   return {
     snapshot: state.snapshot,
@@ -127,7 +143,8 @@ function showLogin(message = "") {
   playlist.render({}, state.timezone);
   rediscovery.clear();
   spotifyExport.lock();
-  closeLibraryReview();
+  reviewView.close();
+  libraryView.clear();
   state.controller?.abort();
   quiltView.clear();
   sessionView.clear();
@@ -214,7 +231,7 @@ function applyPreset(preset) {
         : shiftDay(state.to, 1 - Number(preset));
   state.preset = preset;
   state.rankingPage = 1;
-  state.libraryPage = 1;
+  libraryView.resetPage();
   tagView.resetPage();
   mapView.resetPage();
 }
@@ -339,17 +356,6 @@ async function analytics(
   return body.data;
 }
 
-function libraryQuery() {
-  return {
-    kind: $("library-kind").value,
-    status: $("library-status").value,
-    minimum_plays: $("library-minimum").value,
-    q: $("library-search").value,
-    page: state.libraryPage,
-    limit: 25,
-  };
-}
-
 async function readLibraryStatus(signal) {
   const status = await request(
     "/lastfm/analytics/library/status",
@@ -358,31 +364,6 @@ async function readLibraryStatus(signal) {
   );
   state.libraryForce = false;
   return status;
-}
-
-async function loadLibrary() {
-  try {
-    const status = await readLibraryStatus(state.controller.signal);
-    if (!status.snapshot)
-      return { unavailable: status.message, checking: status.checking };
-    const result = await analytics("library", {
-      ...libraryQuery(),
-      library_snapshot: status.snapshot,
-    });
-    if (status.state === "stale") result.unavailable = status.message;
-    return result;
-  } catch (error) {
-    if (
-      error.name === "AbortError" ||
-      error.status === 401 ||
-      error.status === 409
-    )
-      throw error;
-    return {
-      unavailable:
-        "Collection evidence could not be loaded. Your listening history is still available. Use Check publications to retry.",
-    };
-  }
 }
 
 async function loadPlaylistPreview() {
@@ -467,7 +448,7 @@ function scheduleLibraryRefresh() {
       ["library", "playlist-preview", "rediscovery"].includes(state.tab) &&
       state.authenticated
     ) {
-      if (state.libraryReview) scheduleLibraryRefresh();
+      if (reviewView.isOpen) scheduleLibraryRefresh();
       else loadSelection();
     }
   }, 2000);
@@ -512,200 +493,21 @@ async function loadArtistRediscovery() {
   }
 }
 
-function closeLibraryReview() {
-  const dialog = $("library-review");
-  if (!state.libraryReview && !dialog.open) return;
-  state.libraryReview?.controller?.abort();
-  state.libraryReview = null;
-  if (dialog.open) dialog.close();
-  for (const id of [
-    "library-review-history",
-    "library-review-source",
-    "library-review-table",
-    "library-review-status",
-    "library-review-saved",
-  ])
-    $(id).replaceChildren();
-  $("library-review-search").value = "";
-  $("library-review-remove").hidden = true;
-  $("library-review-unsaved").hidden = true;
-  $("library-review-spotify-search").removeAttribute("href");
-}
-
-function openLibraryReview(key) {
-  const data = state.data.library;
-  const item = data?.items?.find((row) => row.history.key === key);
-  if (!item || data.source.state !== "ready") return;
-  startLibraryReview({
-    kind: data.options.kind,
-    key,
-    historySnapshot: state.snapshot,
-    librarySnapshot: data.library_snapshot,
-    recorded: item.history,
-    publishedAt: data.source.published_at,
-  });
-}
-
-function startLibraryReview(context) {
-  const { recorded, publishedAt } = context;
-  const scope = {
-    ...context,
-    timezone: state.timezone,
-    search: "",
-    page: 1,
-    data: null,
-    controller: null,
-    confirming: false,
-  };
-  state.libraryReview = scope;
-  $("library-review-history").textContent =
-    `Recorded as ${recorded.name}${recorded.artist ? ` · ${recorded.artist}` : ""}`;
-  $("library-review-source").textContent = publishedAt
-    ? `Spotify collection published ${recordedTime(Date.parse(publishedAt), scope.timezone)}.`
-    : "";
-  $("library-review-unsaved").hidden = !scope.revisit;
-  if (scope.revisit) {
-    const term = encodeURIComponent(`${recorded.artist} ${recorded.name}`);
-    $("library-review-spotify-search").href =
-      "https://open.spotify.com/search/" + term;
-  }
-  const review = library.reviewFor(scope.kind, scope.key);
-  scope.search = review?.uri || context.initialSearch || "";
-  $("library-review-search").value = scope.search;
-  library.reviewStatus(scope, review);
-  $("library-review").showModal();
-  loadLibraryReview(1);
-}
-
-async function readLibraryReview(scope, search, page, signal) {
-  const params = query({
-    ...scope.revisit?.params,
-    snapshot: scope.historySnapshot,
-    library_snapshot: scope.librarySnapshot,
-    kind: scope.kind,
-    key: scope.key,
-    q: search,
-    page,
-  });
-  const { data, snapshot } = await request(
-    "/lastfm/analytics/library/candidates",
-    params,
-    signal,
-  );
-  if (
-    snapshot !== scope.historySnapshot ||
-    data.library_snapshot !== scope.librarySnapshot ||
-    data.history.key !== scope.key
-  )
-    throw new Error(
-      "The review source changed. Check publications and try again.",
-    );
-  return data;
-}
-
-function libraryReviewError(error, fallback) {
-  $("library-review-status").textContent =
-    error.status === 409
-      ? "A publication version expired. Close this review and check publications."
-      : error.message || fallback;
-}
-
-async function loadLibraryReview(page) {
-  const scope = state.libraryReview;
-  if (!scope) return;
-  scope.controller?.abort();
-  scope.controller = new AbortController();
-  scope.data = null;
-  const signal = scope.controller.signal;
-  $("library-review-table").replaceChildren();
-  $("library-review-previous").disabled = true;
-  $("library-review-next").disabled = true;
-  $("library-review-status").textContent = "Reading this publication…";
-  try {
-    const data = await readLibraryReview(scope, scope.search, page, signal);
-    if (signal.aborted || scope !== state.libraryReview) return;
-    scope.page = data.page;
-    scope.data = data;
-    library.renderReviewResults(
-      data,
-      scope,
-      library.reviewFor(scope.kind, scope.key),
-    );
-  } catch (error) {
-    if (signal.aborted || scope !== state.libraryReview || error.status === 401)
-      return;
-    libraryReviewError(error, "Candidates could not be loaded.");
-  }
-}
-
-async function verifyLibraryCandidate(scope, uri) {
-  scope.confirming = true;
-  const signal = scope.controller.signal;
-  $("library-review-status").textContent = "Checking the selected candidate…";
-  try {
-    const result = await readLibraryReview(scope, uri, 1, signal);
-    if (signal.aborted || scope !== state.libraryReview) return false;
-    if (result.items.some((candidate) => candidate.entry.uri === uri))
-      return true;
-    throw new Error("This candidate is unavailable in the pinned publication.");
-  } catch (error) {
-    if (
-      !signal.aborted &&
-      scope === state.libraryReview &&
-      error.status !== 401
-    ) {
-      if (error.status === 409) {
-        scope.data = null;
-        $("library-review-table").replaceChildren();
-        $("library-review-previous").disabled = true;
-        $("library-review-next").disabled = true;
-      }
-      libraryReviewError(
-        error,
-        "The selected candidate could not be verified.",
-      );
-    }
-    return false;
-  } finally {
-    scope.confirming = false;
-  }
-}
-
-async function updateLibraryReview(uri) {
-  const scope = state.libraryReview;
-  const currentLibrary = scope?.revisit
+function currentReviewPublication(scope) {
+  return scope.revisit
     ? rediscovery.matchContext(scope.revisit.index)?.librarySnapshot
-    : state.data.library?.library_snapshot;
-  if (
-    !scope ||
-    scope.confirming ||
-    scope.historySnapshot !== state.snapshot ||
-    scope.librarySnapshot !== currentLibrary
-  )
-    return;
-  if (uri !== null) {
-    if (!scope.data?.items.some((item) => item.entry.uri === uri)) return;
-    if (
-      !(await verifyLibraryCandidate(scope, uri)) ||
-      scope !== state.libraryReview
-    )
-      return;
-  }
-  try {
-    library.storeReview(scope, uri);
-  } catch {
-    $("library-review-saved").textContent =
-      "This browser could not save the review.";
-    return;
-  }
-  const review = library.reviewFor(scope.kind, scope.key);
-  if (scope.revisit) rediscovery.refreshMatch(scope.revisit, uri !== null);
-  library.refreshReviewBadge(scope, review);
-  if (scope.data) library.renderReviewResults(scope.data, scope, review);
-  else library.reviewStatus(scope, review);
-  if (uri === null)
-    $("library-review-saved").textContent = "Saved review removed.";
-  $("library-review-saved").focus();
+    : libraryView.publication;
+}
+
+function reloadLibraryFilters() {
+  tagView.resetPage();
+  mapView.resetPage();
+  loadSelection();
+}
+
+function refreshPublications() {
+  state.libraryForce = true;
+  loadSelection();
 }
 
 function reloadTagFilters() {
@@ -748,7 +550,7 @@ function renderChips() {
       state.artist = null;
       state.artistName = "";
       state.rankingPage = 1;
-      state.libraryPage = 1;
+      libraryView.resetPage();
       tagView.resetPage();
       mapView.resetPage();
       loadSelection();
@@ -777,11 +579,7 @@ function loading(value) {
     )
     .forEach((button) => (button.disabled = value));
   sessionView.setLoading(value);
-  if (!value && state.tab === "library") {
-    $("library-export").disabled = !state.data.library?.items;
-    document.querySelector('[data-chart-export="library"]').disabled =
-      !state.data.library?.items;
-  }
+  if (!value && state.tab === "library") libraryView.syncExports();
   if (!value && state.tab === "tags") tagView.syncExports();
   if (!value && state.tab === "quilt") quiltView.syncExports();
   if (!value && state.tab === "origins") mapView.syncExports();
@@ -799,7 +597,8 @@ async function loadSelection(recoverVersion = true) {
   if (!state.snapshot) return;
   if (state.tab === "rediscovery") rediscovery.cancelRead();
   else rediscovery.clear();
-  closeLibraryReview();
+  reviewView.close();
+  libraryView.clear();
   clearTimeout(state.libraryTimer);
   tagView.clear();
   mapView.clear();
@@ -840,7 +639,8 @@ async function loadSelection(recoverVersion = true) {
       );
     if (state.tab === "capsule")
       tasks.push(analytics("on-this-day"), analytics("eras"));
-    if (state.tab === "library") tasks.push(loadLibrary());
+    if (state.tab === "library")
+      tasks.push(libraryView.load(state.controller.signal));
     if (state.tab === "playlist-preview") tasks.push(loadPlaylistPreview());
     if (state.tab === "tags") tasks.push(tagView.load(state.controller.signal));
     if (state.tab === "origins")
@@ -899,12 +699,7 @@ function renderView(results) {
   if (state.tab === "origins") mapView.render(results[0]);
   if (state.tab === "tags") tagView.render(results[0]);
   if (state.tab === "library") {
-    state.data.library = results[0];
-    library.render(
-      results[0],
-      results[0].source?.kind || $("library-kind").value,
-      ctx,
-    );
+    libraryView.render(results[0]);
     if (results[0].checking) scheduleLibraryRefresh();
   }
   if (state.tab === "playlist-preview") {
@@ -952,7 +747,7 @@ async function selectPeriod(start, end) {
   state.selected = null;
   state.tab = "overview";
   state.rankingPage = 1;
-  state.libraryPage = 1;
+  libraryView.resetPage();
   tagView.resetPage();
   mapView.resetPage();
   charts.clearCharts();
@@ -993,7 +788,7 @@ function applyDetailArtist(key, name) {
   state.artist = key;
   state.artistName = name;
   state.rankingPage = 1;
-  state.libraryPage = 1;
+  libraryView.resetPage();
   tagView.resetPage();
   mapView.resetPage();
   loadSelection();
@@ -1007,7 +802,7 @@ function selectRhythm(weekday, hour) {
   state.weekday = Number(weekday);
   state.hour = Number(hour);
   state.rankingPage = 1;
-  state.libraryPage = 1;
+  libraryView.resetPage();
   tagView.resetPage();
   mapView.resetPage();
   loadSelection();
@@ -1040,24 +835,10 @@ function exportData(name) {
   if (name === "origins") return mapView.exportCountries();
   if (name === "origin-artists") return mapView.exportArtists();
 
+  if (name === "library") return libraryView.exportCSV();
+
   let headers = [],
     rows = [];
-  if (name === "library" && data.library?.items) {
-    headers = [
-      "History key",
-      "Name",
-      "Artist",
-      "Selected plays",
-      "First selected UTC milliseconds",
-      "Last selected UTC milliseconds",
-      "Name evidence",
-      "Distinct candidates",
-      "Displayed Spotify candidate URIs",
-      "Reviewed Spotify URI",
-      "Reviewed at (UTC)",
-    ];
-    rows = library.csv(data.library, context());
-  }
   if (name === "rediscovery" && data.rediscovery) {
     headers = [
       "Name",
@@ -1076,12 +857,7 @@ function exportData(name) {
       new Date(item.entity.last_ms).toISOString(),
     ]);
   }
-  if (headers.length) {
-    const ctx = context();
-    if (name === "library")
-      ctx.notes = library.notes(data.library, data.library.options);
-    exportCSV(name, headers, rows, ctx);
-  }
+  if (headers.length) exportCSV(name, headers, rows, context());
 }
 
 let artistTimer;
@@ -1127,7 +903,7 @@ async function searchArtists() {
         state.artistName = item.name;
         target.hidden = true;
         state.rankingPage = 1;
-        state.libraryPage = 1;
+        libraryView.resetPage();
         tagView.resetPage();
         mapView.resetPage();
         loadSelection();
@@ -1172,7 +948,7 @@ $("filters").addEventListener("submit", (event) => {
   state.timezoneNotice = "";
   state.preset = null;
   state.rankingPage = 1;
-  state.libraryPage = 1;
+  libraryView.resetPage();
   tagView.resetPage();
   mapView.resetPage();
   loadSelection();
@@ -1187,7 +963,7 @@ $("reset").addEventListener("click", () => {
   state.hour = null;
   state.timezone = "Europe/Berlin";
   state.rankingPage = 1;
-  state.libraryPage = 1;
+  libraryView.resetPage();
   tagView.resetPage();
   mapView.resetPage();
   applyPreset("year");
@@ -1202,14 +978,14 @@ $("artist-search").addEventListener("keydown", (event) => {
 });
 $("rank-kind").addEventListener("change", () => {
   state.rankingPage = 1;
-  state.libraryPage = 1;
+  libraryView.resetPage();
   tagView.resetPage();
   mapView.resetPage();
   loadSelection();
 });
 $("rank-order").addEventListener("change", () => {
   state.rankingPage = 1;
-  state.libraryPage = 1;
+  libraryView.resetPage();
   tagView.resetPage();
   mapView.resetPage();
   loadSelection();
@@ -1219,7 +995,7 @@ $("rank-search").addEventListener("input", () => {
   clearTimeout(rankTimer);
   rankTimer = setTimeout(() => {
     state.rankingPage = 1;
-    state.libraryPage = 1;
+    libraryView.resetPage();
     tagView.resetPage();
     mapView.resetPage();
     loadSelection();
@@ -1256,8 +1032,7 @@ $("revisit-history").addEventListener("change", () => {
 });
 $("revisit-filters").addEventListener("submit", (event) => {
   event.preventDefault();
-  state.libraryForce = true;
-  loadSelection();
+  refreshPublications();
 });
 $("revisit-table").addEventListener("change", (event) =>
   rediscovery.changeChoice(event.target),
@@ -1313,32 +1088,12 @@ $("spotify-export-resume").addEventListener("click", () =>
 $("playlist-revisit").addEventListener("click", () => {
   document.querySelector('[data-tab="rediscovery"]').click();
 });
-$("library-filters").addEventListener("submit", (event) => {
-  event.preventDefault();
-  state.libraryPage = 1;
-  tagView.resetPage();
-  mapView.resetPage();
-  loadSelection();
-});
-$("library-refresh").addEventListener("click", () => {
-  state.libraryForce = true;
-  loadSelection();
-});
-$("library-previous").addEventListener("click", () => {
-  state.libraryPage--;
-  loadSelection();
-});
-$("library-next").addEventListener("click", () => {
-  state.libraryPage++;
-  loadSelection();
-});
 $("playlist-view").addEventListener("change", () => {
   state.playlistPage = 1;
   loadSelection();
 });
 $("playlist-refresh").addEventListener("click", () => {
-  state.libraryForce = true;
-  loadSelection();
+  refreshPublications();
 });
 $("playlist-previous").addEventListener("click", () => {
   state.playlistPage--;
@@ -1349,31 +1104,6 @@ $("playlist-next").addEventListener("click", () => {
   loadSelection();
 });
 $("playlist-export").addEventListener("click", exportPlaylistPreview);
-$("library-review-search-form").addEventListener("submit", (event) => {
-  event.preventDefault();
-  if (!state.libraryReview) return;
-  state.libraryReview.search = $("library-review-search").value.trim();
-  loadLibraryReview(1);
-});
-$("library-review-exact").addEventListener("click", () => {
-  if (!state.libraryReview) return;
-  $("library-review-search").value = "";
-  state.libraryReview.search = "";
-  loadLibraryReview(1);
-});
-$("library-review-previous").addEventListener("click", () => {
-  if (state.libraryReview) loadLibraryReview(state.libraryReview.page - 1);
-});
-$("library-review-next").addEventListener("click", () => {
-  if (state.libraryReview) loadLibraryReview(state.libraryReview.page + 1);
-});
-$("library-review-remove").addEventListener("click", () =>
-  updateLibraryReview(null),
-);
-$("library-review-close").addEventListener("click", closeLibraryReview);
-$("library-review").addEventListener("close", () => {
-  if (!$("library-review").open) closeLibraryReview();
-});
 document.addEventListener("listening-auth-required", () =>
   showLogin("Enter your app password to continue."),
 );
@@ -1400,20 +1130,20 @@ document.addEventListener("click", (event) => {
   }
   if (button?.dataset.entityKey)
     details.openEntity(button.dataset.entityKind, button.dataset.entityKey);
-  if (button?.dataset.libraryReviewKey)
-    openLibraryReview(button.dataset.libraryReviewKey);
+  if (button?.dataset.libraryReviewKey) {
+    const match = libraryView.reviewContext(button.dataset.libraryReviewKey);
+    if (match) reviewView.open(match);
+  }
   if (button?.dataset.revisitMatch !== undefined) {
     const context = rediscovery.matchContext(button.dataset.revisitMatch);
     if (context)
-      startLibraryReview({
+      reviewView.open({
         ...context,
         kind: "album",
         initialSearch: context.search,
         revisit: context,
       });
   }
-  if (button?.dataset.libraryConfirmUri)
-    updateLibraryReview(button.dataset.libraryConfirmUri);
   if (button?.dataset.day) selectDay(button.dataset.day);
   if (button?.dataset.periodStart)
     selectPeriod(button.dataset.periodStart, button.dataset.periodEnd);
@@ -1434,13 +1164,7 @@ document.addEventListener("listening:select", (event) => {
     openScrobbleMapCell(detail.period, detail.hour);
   if (detail.type === "era" && state.tab === "capsule")
     capsule.selectComparison(detail.reference, detail.comparison);
-  if (detail.type === "library-status") {
-    $("library-status").value = detail.status;
-    state.libraryPage = 1;
-    tagView.resetPage();
-    mapView.resetPage();
-    loadSelection();
-  }
+  if (detail.type === "library-status") libraryView.selectStatus(detail.status);
   if (detail.type === "origin-country") mapView.selectCountry(detail.country);
   if (detail.type === "tag") tagView.selectTag(detail.key);
   if (detail.type === "entity") details.openEntity(detail.kind, detail.key);
@@ -1454,19 +1178,6 @@ window.addEventListener("resize", () => {
 setInterval(() => {
   if (state.authenticated && !document.hidden) checkStatus();
 }, 60000);
-for (const [id, key] of [
-  ["library-kind", "library_kind"],
-  ["library-status", "library_status"],
-]) {
-  const value = parameters.get(key);
-  if ([...$(id).options].some((option) => option.value === value))
-    $(id).value = value;
-}
-$("library-minimum").value = Math.max(
-  1,
-  Math.min(100000000, Number(parameters.get("library_min")) || 1),
-);
-$("library-search").value = (parameters.get("library_q") || "").slice(0, 100);
 if (
   ["tracks", "duplicates", "unresolved"].includes(
     parameters.get("playlist_view"),

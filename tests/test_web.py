@@ -101,6 +101,10 @@ def test_listening_shell_and_exact_assets_are_open_but_analytics_are_protected(
     assert artist_map.status_code == 200 and "ArtistMap" in artist_map.text
     album_quilt = client.get("/lastfm/assets/album-quilt-v1.js")
     assert album_quilt.status_code == 200 and "AlbumQuilt" in album_quilt.text
+    library_bridge = client.get("/lastfm/assets/library-bridge-v1.js")
+    assert library_bridge.status_code == 200 and "LibraryBridge" in library_bridge.text
+    library_review = client.get("/lastfm/assets/library-review-v1.js")
+    assert library_review.status_code == 200 and "LibraryReview" in library_review.text
     scrobble_map = client.get("/lastfm/assets/scrobble-map-v1.js")
     assert scrobble_map.status_code == 200 and "scopeForCell" in scrobble_map.text
     eras = client.get("/lastfm/assets/eras-v1.js")
@@ -127,6 +131,8 @@ def test_listening_shell_and_exact_assets_are_open_but_analytics_are_protected(
         ("/lastfm/assets/artist-map-v1.js", "no-cache"),
         ("/lastfm/assets/lookup-status-v1.js", "no-cache"),
         ("/lastfm/assets/album-quilt-v1.js", "no-cache"),
+        ("/lastfm/assets/library-bridge-v1.js", "no-cache"),
+        ("/lastfm/assets/library-review-v1.js", "no-cache"),
         ("/lastfm/assets/scrobble-map-v1.js", "no-cache"),
         ("/lastfm/assets/charts-v1.js?v=2", "no-cache"),
         ("/lastfm/assets/tables-v1.js?v=2", "no-cache"),

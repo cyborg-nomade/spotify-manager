@@ -45,6 +45,27 @@ test("a confirmed choice survives reload and expires when the publication change
     .click();
   await expect(editor).toContainText("Recorded as Record 2 · Delta");
   await expect(editor).toContainText("2 candidates");
+  const previous = await editor
+    .locator("#library-review-table table")
+    .elementHandle();
+  await page.route(
+    "**/lastfm/analytics/library/candidates?*",
+    (route) =>
+      route.fulfill({
+        status: 503,
+        json: { detail: "Candidate search is busy." },
+      }),
+    { times: 1 },
+  );
+  await editor
+    .getByLabel("Candidate title, artist, or Spotify URI")
+    .fill("Record 2");
+  const search = editor.getByRole("button", { name: "Search candidates" });
+  await search.click();
+  await expect(editor).toContainText("Still showing the previous candidates.");
+  expect(await previous.evaluate((table) => table.isConnected)).toBe(true);
+  await search.click();
+  await expect(editor).toContainText("3 candidates");
   const candidate = editor.getByRole("row").filter({ hasText: uri });
   await expect(candidate).toContainText("Exact name");
   await candidate
