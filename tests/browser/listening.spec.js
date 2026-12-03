@@ -66,6 +66,107 @@ test("shell is private, charts render, and entity records paginate", async ({
   expect(failures).toEqual([]);
 });
 
+test("archive check failures keep the visible view and a completed refresh reloads it once", async ({
+  page,
+}) => {
+  await page.setViewportSize({ width: 390, height: 844 });
+  const initial = page.waitForResponse(
+    async (response) =>
+      new URL(response.url()).pathname === "/lastfm/analytics/status" &&
+      response.ok() &&
+      Boolean((await response.json()).metadata),
+  );
+  await unlock(page);
+  const ready = await (await initial).json();
+  const table = await page.locator("#rankings-table table").elementHandle();
+  const overviewReads = [];
+  page.on("request", (request) => {
+    if (new URL(request.url()).pathname === "/lastfm/analytics/overview")
+      overviewReads.push(request);
+  });
+  let attempts = 0;
+  await page.route("**/lastfm/analytics/status**", (route) => {
+    const forced = new URL(route.request().url()).searchParams.has("refresh");
+    if (!forced)
+      return route.fulfill({
+        json: { ...ready, state: "ready", checking: false },
+      });
+    attempts++;
+    if (attempts === 1)
+      return route.fulfill({
+        status: 503,
+        json: { detail: "Publication check unavailable." },
+      });
+    return route.fulfill({
+      json: { ...ready, state: "ready", checking: true },
+    });
+  });
+  const retry = page.getByRole("button", { name: "Check publication again" });
+  await retry.click();
+  await expect(page.locator("#status")).toContainText(
+    "Your last loaded view remains visible",
+  );
+  await page.evaluate(() => new Promise(requestAnimationFrame));
+  expect(overviewReads).toHaveLength(0);
+  expect(await table.evaluate((element) => element.isConnected)).toBe(true);
+
+  const reloaded = page.waitForResponse("**/lastfm/analytics/overview?*");
+  await retry.click();
+  expect(await table.evaluate((element) => element.isConnected)).toBe(true);
+  await reloaded;
+  await expect(page.locator("#workspace")).toHaveAttribute(
+    "aria-busy",
+    "false",
+  );
+  expect(overviewReads).toHaveLength(1);
+  expect(attempts).toBe(2);
+});
+
+test("a late publication check cannot replace the result of a newer check", async ({
+  page,
+}) => {
+  await unlock(page);
+  await page.evaluate(() => {
+    const read = window.fetch.bind(window);
+    let held = false;
+    window.fetch = async (input, options) => {
+      if (held || !String(input).includes("/analytics/status?refresh=true"))
+        return read(input, options);
+      held = true;
+      await new Promise((resolve) => {
+        window.finishEarlierPublication = resolve;
+      });
+      return Response.json(
+        { detail: "An earlier check failed." },
+        { status: 503 },
+      );
+    };
+  });
+  const retry = page.getByRole("button", { name: "Check publication again" });
+  await retry.click();
+  await page.waitForFunction(
+    () => typeof window.finishEarlierPublication === "function",
+  );
+  const refreshed = page.waitForResponse("**/lastfm/analytics/overview?*");
+  await retry.click();
+  await refreshed;
+  await expect(page.locator("#workspace")).toHaveAttribute(
+    "aria-busy",
+    "false",
+  );
+  const status = page.locator("#status");
+  const message = await status.textContent();
+  await page.evaluate(async () => {
+    window.finishEarlierPublication();
+    await new Promise(requestAnimationFrame);
+  });
+  await expect(status).toHaveText(message);
+  await expect(page.locator("#workspace")).toHaveAttribute(
+    "aria-busy",
+    "false",
+  );
+});
+
 test("a failed record page keeps the visible results and lets the same page be retried", async ({
   page,
 }) => {

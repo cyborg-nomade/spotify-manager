@@ -8,6 +8,7 @@ import {
   shiftDay,
 } from "./selection-v1.js?v=2";
 import * as charts from "./charts-v1.js?v=12";
+import { ArchiveStatus, archiveMessage } from "./archive-status-v1.js";
 import { ListeningDetails } from "./listening-details-v1.js";
 import { TimeCapsule } from "./time-capsule-v1.js";
 import * as overview from "./overview-v1.js";
@@ -39,9 +40,7 @@ const state = {
   libraryTimer: null,
   data: {},
   controller: null,
-  pollTimer: null,
   revision: 0,
-  initialized: false,
 };
 
 const details = new ListeningDetails(state, {
@@ -121,6 +120,12 @@ const playlistView = new PlaylistPreview(state, {
   refresh: refreshPublications,
 });
 
+const archiveStatus = new ArchiveStatus(state, {
+  request,
+  applyPreset,
+  reload: loadSelection,
+});
+
 function context() {
   return {
     snapshot: state.snapshot,
@@ -131,11 +136,6 @@ function context() {
     weekday: state.weekday,
     hour: state.hour,
   };
-}
-
-function banner(message, warning = false) {
-  $("status").textContent = message;
-  $("status").classList.toggle("warning", warning);
 }
 
 function showLogin(message = "") {
@@ -156,7 +156,7 @@ function showLogin(message = "") {
   quiltView.clear();
   sessionView.clear();
   details.invalidate();
-  clearTimeout(state.pollTimer);
+  archiveStatus.stop();
   clearTimeout(state.libraryTimer);
   tagView.clear();
   mapView.clear();
@@ -170,7 +170,7 @@ function showLogin(message = "") {
   $("archive-years").textContent = "Private listening archive";
   $("archive-through").textContent =
     "Unlock to explore your published history.";
-  banner("Your archive is locked.");
+  archiveMessage("Your archive is locked.");
 }
 
 async function request(path, query, signal, method = "GET", options = {}) {
@@ -185,6 +185,7 @@ async function request(path, query, signal, method = "GET", options = {}) {
     cache: "no-store",
   });
   if (response.status === 401) {
+    signal?.throwIfAborted();
     showLogin("Enter your app password to continue.");
     throw Object.assign(new Error("Authentication required."), { status: 401 });
   }
@@ -215,10 +216,10 @@ async function authenticate() {
     $("password").value = "";
     $("login").hidden = true;
     $("lock").hidden = false;
-    await checkStatus();
+    await archiveStatus.check();
   } catch (error) {
-    if (error.status !== 401) {
-      banner(
+    if (epoch === state.epoch && error.status !== 401) {
+      archiveMessage(
         "Could not connect to Spotify Manager. Check the connection and retry.",
         true,
       );
@@ -278,70 +279,6 @@ function configure() {
     );
   renderChips();
   showTab();
-}
-
-function freshness(status) {
-  if (status.state === "stale") {
-    banner(status.message, true);
-    return;
-  }
-  if (state.metadata.last_ms == null) {
-    banner(
-      "This publication contains no scrobbles. Sync Last.fm history to add recorded plays.",
-    );
-    return;
-  }
-  const age = Math.floor((Date.now() - state.metadata.last_ms) / 86400000);
-  const through = recordedTime(state.metadata.last_ms, state.timezone);
-  banner(
-    age > 2
-      ? `History ends ${through} · ${age} days ago. Sync history to include newer plays.`
-      : `History through ${through}. All views use one complete published snapshot.`,
-    age > 2,
-  );
-}
-
-async function checkStatus(force = false) {
-  const epoch = state.epoch;
-  clearTimeout(state.pollTimer);
-  try {
-    const status = await request(
-      "/lastfm/analytics/status",
-      force ? { refresh: "true" } : null,
-    );
-    if (epoch !== state.epoch || !state.authenticated) return;
-    $("retry").hidden = false;
-    $("sync-link").hidden = !["missing", "stale", "error"].includes(
-      status.state,
-    );
-    if (status.metadata) {
-      const changed = state.snapshot !== status.metadata.snapshot;
-      state.metadata = status.metadata;
-      state.snapshot = status.metadata.snapshot;
-      $("workspace").hidden = false;
-      if (changed && state.initialized && state.preset)
-        applyPreset(state.preset);
-      if (changed || !state.initialized) configure();
-      freshness(status);
-      if (changed || !state.initialized) {
-        state.initialized = true;
-        await loadSelection();
-      }
-    } else {
-      banner(status.message, ["error", "missing"].includes(status.state));
-      if (status.state === "error") $("sync-link").hidden = false;
-    }
-    if (status.checking || status.state === "building")
-      state.pollTimer = setTimeout(() => checkStatus(), 2000);
-  } catch (error) {
-    if (error.status !== 401) {
-      banner(
-        "The stored history service is unavailable. Your last loaded view remains visible; retry to reconnect.",
-        true,
-      );
-      $("retry").hidden = false;
-    }
-  }
 }
 
 function query(extra) {
@@ -500,6 +437,7 @@ async function loadSelection(recoverVersion = true) {
   details.invalidate();
   const revision = ++state.revision;
   state.controller = new AbortController();
+  const signal = state.controller.signal;
   state.data = {};
   capsule.clear();
   $("view-error").hidden = true;
@@ -540,21 +478,23 @@ async function loadSelection(recoverVersion = true) {
     if (state.tab === "sessions") tasks.push(sessionView.load());
     if (state.tab === "scrobble-map") tasks.push(analytics("scrobble-map"));
     const results = await Promise.all(tasks);
-    if (revision !== state.revision) return;
+    if (signal.aborted || revision !== state.revision) return;
     overview.renderMetrics(results[0]);
     renderView(results.slice(1));
     if (state.tab === "sessions") await sessionView.restoreRecords();
     if (revision === state.revision) await details.refreshSelection();
   } catch (error) {
     if (
+      signal.aborted ||
       error.name === "AbortError" ||
       revision !== state.revision ||
       error.status === 401
     )
       return;
     if (error.status === 409 && recoverVersion) {
-      const status = await request("/lastfm/analytics/status");
-      if (status.metadata) {
+      const status = await archiveStatus.read(signal).catch(() => null);
+      if (signal.aborted || revision !== state.revision) return;
+      if (status?.metadata) {
         state.snapshot = status.metadata.snapshot;
         state.metadata = status.metadata;
         return loadSelection(false);
@@ -757,9 +697,7 @@ $("login").addEventListener("submit", (event) => {
 });
 $("lock").addEventListener("click", () => showLogin());
 $("retry").addEventListener("click", () =>
-  state.authenticated
-    ? checkStatus(true).then(() => loadSelection())
-    : authenticate(),
+  state.authenticated ? archiveStatus.check(true) : authenticate(),
 );
 $("filters").addEventListener("submit", (event) => {
   event.preventDefault();
@@ -948,7 +886,4 @@ window.addEventListener("resize", () => {
   charts.resizeCharts();
   revealActiveView();
 });
-setInterval(() => {
-  if (state.authenticated && !document.hidden) checkStatus();
-}, 60000);
 authenticate();
