@@ -1107,6 +1107,83 @@ test("tag atlas reconciles coverage, exports applied metadata and fetches only o
   expect(failures).toEqual([]);
 });
 
+test("tag chart modes preserve an active lookup and ignore errors from an earlier view", async ({
+  page,
+}) => {
+  await unlock(page);
+  await allTime(page);
+  const cached = page.waitForResponse("**/lastfm/analytics/tags/status");
+  const tagTab = page.getByRole("button", {
+    name: "Tags & genres",
+    exact: true,
+  });
+  await tagTab.click();
+  const cachedStatus = await (await cached).json();
+  const cachedProgress = `${cachedStatus.state} · ${cachedStatus.completed}/${cachedStatus.total}`;
+  const running = {
+    ...cachedStatus,
+    state: "running",
+    completed: 1,
+    total: 3,
+    message: "Sample batch running.",
+  };
+  await expect(page.locator("#tag-progress")).toContainText(cachedProgress);
+  let batchActive = true;
+  await page.route("**/lastfm/analytics/tags/refresh?**", (route) =>
+    route.fulfill({ json: running }),
+  );
+  await page.route("**/lastfm/analytics/tags/status", (route) =>
+    batchActive ? route.fulfill({ json: running }) : route.continue(),
+  );
+  const originalTable = await page
+    .locator("#tag-artists-table table")
+    .elementHandle();
+  await page.locator("#tag-fetch").click();
+  await expect(page.locator("#tag-progress")).toContainText("running · 1/3");
+  await page.locator("#tag-display").selectOption("share");
+  await expect(page.locator("#tag-progress")).toContainText("running · 1/3");
+  await expect(page.locator("#tag-cancel")).toBeEnabled();
+  expect(await originalTable.evaluate((table) => table.isConnected)).toBe(true);
+
+  await page.evaluate(() => {
+    const fetchTag = window.fetch.bind(window);
+    window.fetch = async (input, options) => {
+      const response = await fetchTag(input, options);
+      if (!String(input).endsWith("/tags/cancel")) return response;
+      const readBody = response.json.bind(response);
+      response.json = async () => {
+        const body = await readBody();
+        setTimeout(() => {
+          window.previousTagResponseHandled = true;
+        });
+        return body;
+      };
+      return response;
+    };
+  });
+  let release;
+  const previous = new Promise((resolve) => {
+    release = resolve;
+  });
+  await page.route("**/lastfm/analytics/tags/cancel", async (route) => {
+    await previous;
+    await route.fulfill({
+      status: 503,
+      json: { detail: "Older cancel failed." },
+    });
+  });
+  const sent = page.waitForRequest("**/lastfm/analytics/tags/cancel");
+  await page.locator("#tag-cancel").click();
+  await sent;
+  batchActive = false;
+  await page.getByRole("button", { name: "Overview", exact: true }).click();
+  await tagTab.click();
+  await expect(page.locator("#tag-progress")).toContainText(cachedProgress);
+  release();
+  await page.waitForFunction(() => window.previousTagResponseHandled);
+  await expect(page.locator("#tag-progress")).toContainText(cachedProgress);
+});
+
 test("tag metadata expiry retries independently and outage preserves historical totals", async ({
   page,
 }) => {

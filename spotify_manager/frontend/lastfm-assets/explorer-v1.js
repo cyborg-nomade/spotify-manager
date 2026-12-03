@@ -18,7 +18,7 @@ import * as library from "./library-v1.js?v=15";
 import * as playlist from "./playlist-preview-v1.js?v=20";
 import * as rediscovery from "./rediscovery-v1.js?v=19";
 import * as spotifyExport from "./spotify-export-v1.js?v=19";
-import * as tags from "./tags-v1.js?v=12";
+import { TagAtlas } from "./tag-atlas-v1.js";
 import * as origins from "./origins-v1.js?v=12";
 import * as quilt from "./quilt-v1.js?v=10";
 import { ListeningSessions } from "./sessions-view-v1.js";
@@ -49,12 +49,10 @@ const state = {
   playlistPage: 1,
   playlistDestination: "new",
   playlistScope: null,
-  tagPage: 1,
   originPage: 1,
   originTimer: null,
   quiltTimer: null,
   quiltAutoPending: false,
-  tagTimer: null,
   data: {},
   controller: null,
   pollTimer: null,
@@ -75,6 +73,15 @@ const sessionView = new ListeningSessions(state, {
   read: analytics,
   context,
   reload: loadSelection,
+});
+
+const tagView = new TagAtlas(state, {
+  parameters,
+  request,
+  analytics,
+  context,
+  reload: loadSelection,
+  filter: reloadTagFilters,
 });
 
 function context() {
@@ -115,7 +122,7 @@ function showLogin(message = "") {
   details.invalidate();
   clearTimeout(state.pollTimer);
   clearTimeout(state.libraryTimer);
-  clearTimeout(state.tagTimer);
+  tagView.clear();
   clearTimeout(state.originTimer);
   clearTimeout(state.quiltTimer);
   localStorage.removeItem("sm_pw");
@@ -197,7 +204,7 @@ function applyPreset(preset) {
   state.preset = preset;
   state.rankingPage = 1;
   state.libraryPage = 1;
-  state.tagPage = 1;
+  tagView.resetPage();
   state.originPage = 1;
 }
 
@@ -690,102 +697,9 @@ async function updateLibraryReview(uri) {
   $("library-review-saved").focus();
 }
 
-function tagQuery() {
-  const values = {
-    per_artist: $("tag-per-artist").value,
-    q: $("tag-search").value,
-    page: state.tagPage,
-    limit: 25,
-  };
-  if ($("tag-filter").value) values.tag = $("tag-filter").value;
-  return values;
-}
-
-async function loadTags(recoverMetadata = true) {
-  try {
-    const status = await request(
-      "/lastfm/analytics/tags/status",
-      null,
-      state.controller.signal,
-    );
-    const data = await analytics("tags", {
-      ...tagQuery(),
-      metadata_snapshot: status.metadata_snapshot,
-    });
-    return { ...data, lookup: status };
-  } catch (error) {
-    if (error.status === 409 && error.conflict === "tags") {
-      if (recoverMetadata) return loadTags(false);
-      return {
-        unavailable:
-          "Tag metadata changed repeatedly. History remains available; retry this view shortly.",
-      };
-    }
-    if (
-      error.name === "AbortError" ||
-      error.status === 401 ||
-      error.status === 409
-    )
-      throw error;
-    return {
-      unavailable:
-        "Cached tag metadata is unavailable. Your listening history remains available; retry this view later.",
-    };
-  }
-}
-
-function scheduleTagPoll() {
-  clearTimeout(state.tagTimer);
-  clearTimeout(state.originTimer);
-  clearTimeout(state.quiltTimer);
-  state.tagTimer = setTimeout(pollTagLookup, 2000);
-}
-
-async function pollTagLookup() {
-  if (state.tab !== "tags" || !state.authenticated) return;
-  const epoch = state.epoch;
-  try {
-    const status = await request(
-      "/lastfm/analytics/tags/status",
-      null,
-      state.controller?.signal,
-    );
-    if (epoch !== state.epoch || state.tab !== "tags") return;
-    tags.progress(status);
-    if (["running", "cancelling"].includes(status.state) || $("detail").open)
-      scheduleTagPoll();
-    else if (status.metadata_snapshot !== state.data.tags?.metadata_snapshot)
-      await loadSelection();
-  } catch (error) {
-    if (error.status !== 401 && error.name !== "AbortError")
-      $("tag-progress").textContent =
-        "Lookup progress is unavailable. Cached history remains visible; retry later.";
-  }
-}
-
-async function tagAction(cancel = false) {
-  try {
-    const parameters = cancel
-      ? null
-      : query({
-          limit: $("tag-batch-size").value,
-          force: $("tag-force").checked,
-        });
-    const status = await request(
-      `/lastfm/analytics/tags/${cancel ? "cancel" : "refresh"}`,
-      parameters,
-      undefined,
-      "POST",
-    );
-    if (!state.authenticated || state.tab !== "tags") return;
-    tags.progress(status);
-    scheduleTagPoll();
-  } catch (error) {
-    if (error.status !== 401)
-      $("tag-progress").textContent =
-        error.message ||
-        "Tag lookup could not start. Cached history remains available.";
-  }
+function reloadTagFilters() {
+  state.originPage = 1;
+  loadSelection();
 }
 
 function quiltQuery() {
@@ -1091,7 +1005,7 @@ function renderChips() {
       state.artistName = "";
       state.rankingPage = 1;
       state.libraryPage = 1;
-      state.tagPage = 1;
+      tagView.resetPage();
       state.originPage = 1;
       loadSelection();
     });
@@ -1124,11 +1038,7 @@ function loading(value) {
     document.querySelector('[data-chart-export="library"]').disabled =
       !state.data.library?.items;
   }
-  if (!value && state.tab === "tags") {
-    document
-      .querySelectorAll("#tab-tags [data-csv], #tab-tags [data-chart-export]")
-      .forEach((button) => (button.disabled = !state.data.tags?.items));
-  }
+  if (!value && state.tab === "tags") tagView.syncExports();
   if (!value && state.tab === "quilt") {
     $("quilt-png").disabled = !state.data.quilt?.items?.length;
     $("quilt-csv").disabled = !state.data.quilt?.items;
@@ -1156,7 +1066,7 @@ async function loadSelection(recoverVersion = true) {
   else rediscovery.clear();
   closeLibraryReview();
   clearTimeout(state.libraryTimer);
-  clearTimeout(state.tagTimer);
+  tagView.clear();
   clearTimeout(state.originTimer);
   clearTimeout(state.quiltTimer);
   state.controller?.abort();
@@ -1199,7 +1109,7 @@ async function loadSelection(recoverVersion = true) {
       tasks.push(analytics("on-this-day"), analytics("eras"));
     if (state.tab === "library") tasks.push(loadLibrary());
     if (state.tab === "playlist-preview") tasks.push(loadPlaylistPreview());
-    if (state.tab === "tags") tasks.push(loadTags());
+    if (state.tab === "tags") tasks.push(tagView.load(state.controller.signal));
     if (state.tab === "origins") tasks.push(loadOrigins());
     if (state.tab === "quilt") tasks.push(loadQuilt());
     if (state.tab === "sessions") tasks.push(sessionView.load());
@@ -1264,12 +1174,7 @@ function renderView(results) {
     if (["running", "cancelling"].includes(results[0].lookup?.state))
       scheduleOriginPoll();
   }
-  if (state.tab === "tags") {
-    state.data.tags = results[0];
-    tags.render(results[0], ctx);
-    if (["running", "cancelling"].includes(results[0].lookup?.state))
-      scheduleTagPoll();
-  }
+  if (state.tab === "tags") tagView.render(results[0]);
   if (state.tab === "library") {
     state.data.library = results[0];
     library.render(
@@ -1325,7 +1230,7 @@ async function selectPeriod(start, end) {
   state.tab = "overview";
   state.rankingPage = 1;
   state.libraryPage = 1;
-  state.tagPage = 1;
+  tagView.resetPage();
   state.originPage = 1;
   charts.clearCharts();
   await loadSelection();
@@ -1366,7 +1271,7 @@ function applyDetailArtist(key, name) {
   state.artistName = name;
   state.rankingPage = 1;
   state.libraryPage = 1;
-  state.tagPage = 1;
+  tagView.resetPage();
   state.originPage = 1;
   loadSelection();
 }
@@ -1380,7 +1285,7 @@ function selectRhythm(weekday, hour) {
   state.hour = Number(hour);
   state.rankingPage = 1;
   state.libraryPage = 1;
-  state.tagPage = 1;
+  tagView.resetPage();
   state.originPage = 1;
   loadSelection();
 }
@@ -1406,6 +1311,9 @@ function exportData(name) {
   if (name === "anniversaries") return capsule.exportAnniversaries();
   if (name === "eras") return capsule.exportEras();
 
+  if (name === "tags") return tagView.exportAllocation();
+  if (name === "tag-artists") return tagView.exportArtists();
+
   let headers = [],
     rows = [];
   if (name === "origins" && data.origins?.items) {
@@ -1429,22 +1337,6 @@ function exportData(name) {
       "Retrieved at",
     ];
     rows = origins.artistsCSV(data.origins);
-  }
-  if (name === "tags" && data.tags?.items) {
-    headers = ["Month", ...data.tags.series.map((series) => series.name)];
-    rows = tags.evolutionCSV(data.tags);
-  }
-  if (name === "tag-artists" && data.tags?.items) {
-    headers = [
-      "Artist key",
-      "Artist",
-      "Actual selected plays",
-      "Metadata coverage",
-      "Ranked current community tags",
-      "Retrieved at",
-      "Source URL",
-    ];
-    rows = tags.artistsCSV(data.tags);
   }
   if (name === "library" && data.library?.items) {
     headers = [
@@ -1492,18 +1384,6 @@ function exportData(name) {
           [
             "Export scope",
             `Current page ${data.origins.page}; ${data.origins.total} matching artists`,
-          ],
-        );
-    }
-    if (["tags", "tag-artists"].includes(name)) {
-      ctx.notes = tags.notes(data.tags);
-      if (name === "tag-artists")
-        ctx.notes.push(
-          ["Evidence filter", data.tags.options.tag || "All artists"],
-          ["Artist search", data.tags.options.search],
-          [
-            "Export scope",
-            `Current page ${data.tags.page}; ${data.tags.total} matching artists`,
           ],
         );
     }
@@ -1557,7 +1437,7 @@ async function searchArtists() {
         target.hidden = true;
         state.rankingPage = 1;
         state.libraryPage = 1;
-        state.tagPage = 1;
+        tagView.resetPage();
         state.originPage = 1;
         loadSelection();
       });
@@ -1602,7 +1482,7 @@ $("filters").addEventListener("submit", (event) => {
   state.preset = null;
   state.rankingPage = 1;
   state.libraryPage = 1;
-  state.tagPage = 1;
+  tagView.resetPage();
   state.originPage = 1;
   loadSelection();
 });
@@ -1617,7 +1497,7 @@ $("reset").addEventListener("click", () => {
   state.timezone = "Europe/Berlin";
   state.rankingPage = 1;
   state.libraryPage = 1;
-  state.tagPage = 1;
+  tagView.resetPage();
   state.originPage = 1;
   applyPreset("year");
   loadSelection();
@@ -1632,14 +1512,14 @@ $("artist-search").addEventListener("keydown", (event) => {
 $("rank-kind").addEventListener("change", () => {
   state.rankingPage = 1;
   state.libraryPage = 1;
-  state.tagPage = 1;
+  tagView.resetPage();
   state.originPage = 1;
   loadSelection();
 });
 $("rank-order").addEventListener("change", () => {
   state.rankingPage = 1;
   state.libraryPage = 1;
-  state.tagPage = 1;
+  tagView.resetPage();
   state.originPage = 1;
   loadSelection();
 });
@@ -1649,7 +1529,7 @@ $("rank-search").addEventListener("input", () => {
   rankTimer = setTimeout(() => {
     state.rankingPage = 1;
     state.libraryPage = 1;
-    state.tagPage = 1;
+    tagView.resetPage();
     state.originPage = 1;
     loadSelection();
   }, 300);
@@ -1745,7 +1625,7 @@ $("playlist-revisit").addEventListener("click", () => {
 $("library-filters").addEventListener("submit", (event) => {
   event.preventDefault();
   state.libraryPage = 1;
-  state.tagPage = 1;
+  tagView.resetPage();
   state.originPage = 1;
   loadSelection();
 });
@@ -1855,26 +1735,6 @@ $("origin-next").addEventListener("click", () => {
   state.originPage++;
   loadSelection();
 });
-$("tag-filters").addEventListener("submit", (event) => {
-  event.preventDefault();
-  state.tagPage = 1;
-  state.originPage = 1;
-  loadSelection();
-});
-$("tag-display").addEventListener("change", () => {
-  if (state.data.tags?.items) tags.render(state.data.tags, context());
-  persistSelection(state);
-});
-$("tag-fetch").addEventListener("click", () => tagAction());
-$("tag-cancel").addEventListener("click", () => tagAction(true));
-$("tag-previous").addEventListener("click", () => {
-  state.tagPage--;
-  loadSelection();
-});
-$("tag-next").addEventListener("click", () => {
-  state.tagPage++;
-  loadSelection();
-});
 $("scrobble-map-period").addEventListener("change", () =>
   scrobbleMap.renderHours(state.data.scrobbleMap),
 );
@@ -1935,7 +1795,7 @@ document.addEventListener("listening:select", (event) => {
   if (detail.type === "library-status") {
     $("library-status").value = detail.status;
     state.libraryPage = 1;
-    state.tagPage = 1;
+    tagView.resetPage();
     state.originPage = 1;
     loadSelection();
   }
@@ -1952,12 +1812,7 @@ document.addEventListener("listening:select", (event) => {
     state.originPage = 1;
     loadSelection();
   }
-  if (detail.type === "tag") {
-    $("tag-filter").value = detail.key;
-    state.tagPage = 1;
-    state.originPage = 1;
-    loadSelection();
-  }
+  if (detail.type === "tag") tagView.selectTag(detail.key);
   if (detail.type === "entity") details.openEntity(detail.kind, detail.key);
   if (detail.type === "day") selectDay(detail.day);
   if (detail.type === "rhythm") selectRhythm(detail.weekday, detail.hour);
@@ -2004,17 +1859,6 @@ $("revisit-weeks").value = Math.max(
 $("revisit-from").value = parameters.get("revisit_from") || "";
 $("revisit-to").value = parameters.get("revisit_to") || "";
 rediscovery.configureDates();
-$("tag-per-artist").value =
-  parameters.get("tags_per_artist") === "1" ? "1" : "3";
-$("tag-display").value =
-  parameters.get("tag_display") === "share" ? "share" : "count";
-$("tag-search").value = (parameters.get("tag_q") || "").slice(0, 100);
-if (/^(unknown|other|[0-9a-f]{64})$/.test(parameters.get("tag") || "")) {
-  $("tag-filter").append(
-    new Option("Selected evidence tag", parameters.get("tag")),
-  );
-  $("tag-filter").value = parameters.get("tag");
-}
 $("quilt-size").value = ["9", "16", "25", "49"].includes(
   parameters.get("quilt_size"),
 )

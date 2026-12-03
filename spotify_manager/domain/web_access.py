@@ -55,6 +55,7 @@ LISTENING_ASSETS = frozenset(
         "spotify-export-v1.js",
         "rediscovery-v1.js",
         "tags-v1.js",
+        "tag-atlas-v1.js",
         "origins-v1.js",
         "quilt-v1.js",
         "sessions-v1.js",

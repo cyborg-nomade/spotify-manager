@@ -29,6 +29,10 @@ export function progress(status) {
   $("tag-cancel").disabled = !busy || status.state === "cancelling";
 }
 
+export function renderChart(data, context) {
+  charts.tags(data, $("tag-display").value, context);
+}
+
 export function render(data, context) {
   if (data.unavailable) {
     $("tag-progress").textContent = data.unavailable;
@@ -61,7 +65,7 @@ export function render(data, context) {
       new Option("Selected tag outside the top eight", selection),
     );
   $("tag-filter").value = selection;
-  charts.tags(data, $("tag-display").value, context);
+  renderChart(data, context);
   const rows = data.items.map((item) => [
     entityButton(item.artist, "artist"),
     number(item.artist.plays),

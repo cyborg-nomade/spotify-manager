@@ -95,6 +95,8 @@ def test_listening_shell_and_exact_assets_are_open_but_analytics_are_protected(
     assert capsule.status_code == 200 and "TimeCapsule" in capsule.text
     sessions = client.get("/lastfm/assets/sessions-view-v1.js")
     assert sessions.status_code == 200 and "ListeningSessions" in sessions.text
+    tag_atlas = client.get("/lastfm/assets/tag-atlas-v1.js")
+    assert tag_atlas.status_code == 200 and "TagAtlas" in tag_atlas.text
     scrobble_map = client.get("/lastfm/assets/scrobble-map-v1.js")
     assert scrobble_map.status_code == 200 and "scopeForCell" in scrobble_map.text
     eras = client.get("/lastfm/assets/eras-v1.js")
@@ -117,6 +119,7 @@ def test_listening_shell_and_exact_assets_are_open_but_analytics_are_protected(
         ("/lastfm/assets/discoveries-v1.js", "no-cache"),
         ("/lastfm/assets/time-capsule-v1.js", "no-cache"),
         ("/lastfm/assets/sessions-view-v1.js", "no-cache"),
+        ("/lastfm/assets/tag-atlas-v1.js", "no-cache"),
         ("/lastfm/assets/scrobble-map-v1.js", "no-cache"),
         ("/lastfm/assets/charts-v1.js?v=2", "no-cache"),
         ("/lastfm/assets/tables-v1.js?v=2", "no-cache"),
