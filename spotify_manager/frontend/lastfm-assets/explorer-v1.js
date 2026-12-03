@@ -23,6 +23,7 @@ import { Rediscover } from "./rediscovery-view-v1.js";
 import * as spotifyExport from "./spotify-export-v1.js?v=20";
 import { TagAtlas } from "./tag-atlas-v1.js";
 import { ArtistMap } from "./artist-map-v1.js";
+import { ArtistFilter } from "./artist-filter-v1.js";
 import { AlbumQuilt } from "./album-quilt-v1.js";
 import { ListeningSessions } from "./sessions-view-v1.js";
 import { element, exportCSV, number, recordedTime } from "./tables-v1.js?v=7";
@@ -48,6 +49,10 @@ const session = new ExplorerSession(state, {
   refresh: () => archiveStatus.check(true),
 });
 const request = session.request.bind(session);
+const artistFilter = new ArtistFilter(state, {
+  request,
+  choose: applyDetailArtist,
+});
 
 const details = new ListeningDetails(state, {
   read: analytics,
@@ -145,6 +150,7 @@ function context() {
 }
 
 function clearWorkspace() {
+  artistFilter.dismiss();
   state.selectedSession = null;
   state.snapshot = null;
   state.metadata = null;
@@ -198,7 +204,7 @@ function configure() {
   $("from").value = state.from;
   $("to").value = state.to;
   $("timezone").value = state.timezone;
-  $("artist-search").value = state.artistName;
+  artistFilter.sync(state.artistName);
   $("archive-years").textContent =
     state.metadata.first_ms == null
       ? "No recorded plays"
@@ -575,65 +581,6 @@ function exportData(name) {
   if (name === "rediscovery") return rediscoverView.exportFavorites();
 }
 
-let artistTimer;
-let artistController;
-async function searchArtists() {
-  const search = $("artist-search").value.trim();
-  artistController?.abort();
-  if (search.length < 2 || !state.metadata || state.metadata.first_ms == null) {
-    $("artist-results").hidden = true;
-    return;
-  }
-  artistController = new AbortController();
-  const snapshot = state.snapshot;
-  try {
-    const data = await request(
-      "/lastfm/analytics/rankings",
-      {
-        snapshot,
-        from: localDay(state.metadata.first_ms, state.timezone),
-        to: localDay(state.metadata.last_ms, state.timezone),
-        tz: state.timezone,
-        kind: "artist",
-        q: search,
-        limit: 10,
-      },
-      artistController.signal,
-    );
-    if (
-      snapshot !== state.snapshot ||
-      $("artist-search").value.trim() !== search
-    )
-      return;
-    const target = $("artist-results");
-    target.replaceChildren();
-    for (const item of data.data.items) {
-      const button = element(
-        "button",
-        `${item.name} · ${number(item.plays)} plays`,
-      );
-      button.type = "button";
-      button.addEventListener("click", () => {
-        state.artist = item.key;
-        state.artistName = item.name;
-        target.hidden = true;
-        state.rankingPage = 1;
-        libraryView.resetPage();
-        tagView.resetPage();
-        mapView.resetPage();
-        loadSelection();
-      });
-      target.append(button);
-    }
-    if (!data.data.items.length)
-      target.append(element("p", "No matching recorded artist.", "empty"));
-    target.hidden = false;
-  } catch (error) {
-    if (error.name !== "AbortError" && error.status !== 401)
-      $("artist-results").hidden = true;
-  }
-}
-
 $("filters").addEventListener("submit", (event) => {
   event.preventDefault();
   const timezone = $("timezone").value.trim();
@@ -672,13 +619,6 @@ $("reset").addEventListener("click", () => {
   mapView.resetPage();
   applyPreset("year");
   loadSelection();
-});
-$("artist-search").addEventListener("input", () => {
-  clearTimeout(artistTimer);
-  artistTimer = setTimeout(searchArtists, 250);
-});
-$("artist-search").addEventListener("keydown", (event) => {
-  if (event.key === "Escape") $("artist-results").hidden = true;
 });
 $("rank-kind").addEventListener("change", () => {
   state.rankingPage = 1;
@@ -798,8 +738,6 @@ document.addEventListener("click", (event) => {
   else if (chartExport) charts.exportChart(chartExport, context());
   if (button?.dataset.csv && button.dataset.csv !== "records")
     exportData(button.dataset.csv);
-  if (!event.target.closest(".artist-control"))
-    $("artist-results").hidden = true;
 });
 document.addEventListener("listening:select", (event) => {
   const detail = event.detail;

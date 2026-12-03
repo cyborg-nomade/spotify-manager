@@ -103,6 +103,8 @@ def test_listening_shell_and_exact_assets_are_open_but_analytics_are_protected(
     assert tag_atlas.status_code == 200 and "TagAtlas" in tag_atlas.text
     artist_map = client.get("/lastfm/assets/artist-map-v1.js")
     assert artist_map.status_code == 200 and "ArtistMap" in artist_map.text
+    artist_filter = client.get("/lastfm/assets/artist-filter-v1.js")
+    assert artist_filter.status_code == 200 and "ArtistFilter" in artist_filter.text
     album_quilt = client.get("/lastfm/assets/album-quilt-v1.js")
     assert album_quilt.status_code == 200 and "AlbumQuilt" in album_quilt.text
     library_bridge = client.get("/lastfm/assets/library-bridge-v1.js")
@@ -139,6 +141,7 @@ def test_listening_shell_and_exact_assets_are_open_but_analytics_are_protected(
         ("/lastfm/assets/sessions-view-v1.js", "no-cache"),
         ("/lastfm/assets/tag-atlas-v1.js", "no-cache"),
         ("/lastfm/assets/artist-map-v1.js", "no-cache"),
+        ("/lastfm/assets/artist-filter-v1.js", "no-cache"),
         ("/lastfm/assets/lookup-status-v1.js", "no-cache"),
         ("/lastfm/assets/album-quilt-v1.js", "no-cache"),
         ("/lastfm/assets/library-bridge-v1.js", "no-cache"),
