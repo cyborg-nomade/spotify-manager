@@ -89,6 +89,21 @@ function candidateCell(item) {
   return cell;
 }
 
+export function renderMap(data, context) {
+  if (data.map_ready && world) {
+    $("origins-chart").querySelector("p")?.remove();
+    charts.origins(data, world, $("origin-metric").value, context);
+  } else {
+    charts.clearCharts();
+    $("origins-chart").replaceChildren(
+      element(
+        "p",
+        "Map outlines are unavailable. Complete country counts and artist evidence remain in the tables below; retry this view to load the map.",
+      ),
+    );
+  }
+}
+
 export function render(data, context) {
   if (data.unavailable) {
     $("origin-progress").textContent = data.unavailable;
@@ -126,18 +141,7 @@ export function render(data, context) {
   ))
     $("origin-country").append(new Option(countryName(code), code));
   $("origin-country").value = selection;
-  if (data.map_ready && world) {
-    $("origins-chart").querySelector("p")?.remove();
-    charts.origins(data, world, $("origin-metric").value, context);
-  } else {
-    charts.clearCharts();
-    $("origins-chart").replaceChildren(
-      element(
-        "p",
-        "Map outlines are unavailable. Complete country counts and artist evidence remain in the tables below; retry this view to load the map.",
-      ),
-    );
-  }
+  renderMap(data, context);
   renderTable(
     "origin-countries-table",
     [
