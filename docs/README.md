@@ -49,8 +49,8 @@ evaluation and Requeue from CLI/HTTP entry points through application use cases,
 pure policies, and integration adapters.
 The [item 7a simplification plan](refactor/CALL_PATH_SIMPLIFICATION.md) and
 [ADR 003](adr/003-direct-use-case-paths.md) define the owner-approved call-path
-cleanup before async work. Frontend source restructuring remains a future
-targeted refactor; its current behavior is covered by compatibility checks.
+cleanup before async work. The [Dead Air frontend refactor](FRONTEND_REFACTOR.md)
+records the subsequent cockpit and Listening Explorer releases.
 The [Item 9 async execution guide](refactor/ASYNC_EXECUTION.md) follows native
 request paths, resource ownership and retained synchronous Python APIs.
 The [Item 10 read-efficiency guide](refactor/INDEPENDENT_READS.md) records measured
@@ -84,6 +84,7 @@ behavior, final release and operational handoff.
 | [`README.md`](../README.md) | Users and operators | Quick start and detailed CLI routine reference. |
 | [`ARCHITECTURE_SPEC.md`](ARCHITECTURE_SPEC.md) | Maintainers and reviewers | Concise current-state specification: modules, APIs, schemas, progress, and backlog. |
 | [`REFACTOR_ROADMAP.md`](REFACTOR_ROADMAP.md) | Maintainers and reviewers | Approved refactor sequence, behavior-preservation tests, and delivery workflow. |
+| [`FRONTEND_REFACTOR.md`](FRONTEND_REFACTOR.md) | Users, reviewers, and maintainers | Dead Air cockpit and Explorer release history, module ownership, and verification. |
 | [`IMPROVEMENTS_ROADMAP.md`](IMPROVEMENTS_ROADMAP.md) | Maintainers and reviewers | Completed 12-item routine improvements roadmap and per-item release guides. |
 | [`IMPROVEMENTS_ROADMAP_2.md`](IMPROVEMENTS_ROADMAP_2.md) | Maintainers and reviewers | Approved second-round improvements and per-item acceptance criteria. |
 | [`improvements/FINAL_VERIFICATION.md`](improvements/FINAL_VERIFICATION.md) | Operators and maintainers | Improvements conclusion, final release evidence, and operational handoff. |
