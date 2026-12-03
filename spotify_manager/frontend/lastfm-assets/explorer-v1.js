@@ -14,10 +14,9 @@ import * as overview from "./overview-v1.js";
 import * as taste from "./taste-v1.js";
 import * as discoveries from "./discoveries-v1.js";
 import * as scrobbleMap from "./scrobble-map-v1.js";
-import * as library from "./library-v1.js?v=15";
 import { LibraryBridge } from "./library-bridge-v1.js";
 import { LibraryReview } from "./library-review-v1.js";
-import * as playlist from "./playlist-preview-v1.js?v=20";
+import { PlaylistPreview } from "./playlist-view-v1.js";
 import * as rediscovery from "./rediscovery-v1.js?v=19";
 import * as spotifyExport from "./spotify-export-v1.js?v=19";
 import { TagAtlas } from "./tag-atlas-v1.js";
@@ -25,7 +24,6 @@ import { ArtistMap } from "./artist-map-v1.js";
 import { AlbumQuilt } from "./album-quilt-v1.js";
 import { ListeningSessions } from "./sessions-view-v1.js";
 import {
-  download,
   element,
   entityButton,
   exportCSV,
@@ -46,9 +44,6 @@ const state = {
   rankingPage: 1,
   libraryForce: false,
   libraryTimer: null,
-  playlistPage: 1,
-  playlistDestination: "new",
-  playlistScope: null,
   data: {},
   controller: null,
   pollTimer: null,
@@ -112,6 +107,14 @@ const reviewView = new LibraryReview(state, {
   matchChanged: rediscovery.refreshMatch,
 });
 
+const playlistView = new PlaylistPreview(state, {
+  parameters,
+  request,
+  readPublication: readLibraryStatus,
+  reload: loadSelection,
+  refresh: refreshPublications,
+});
+
 function context() {
   return {
     snapshot: state.snapshot,
@@ -138,9 +141,7 @@ function showLogin(message = "") {
   state.metadata = null;
   state.data = {};
   capsule.clear();
-  state.playlistScope = null;
-  state.playlistDestination = "new";
-  playlist.render({}, state.timezone);
+  playlistView.reset();
   rediscovery.clear();
   spotifyExport.lock();
   reviewView.close();
@@ -366,89 +367,13 @@ async function readLibraryStatus(signal) {
   return status;
 }
 
-async function loadPlaylistPreview() {
-  const signal = state.controller.signal;
-  try {
-    const status = await readLibraryStatus(signal);
-    if (!status.snapshot)
-      return { unavailable: status.message, checking: status.checking };
-    const params = query({ library_snapshot: status.snapshot });
-    const reviews = library.playlistReviews({
-      historySnapshot: params.snapshot,
-      librarySnapshot: params.library_snapshot,
-    });
-    if (reviews.length > 1000)
-      return {
-        unavailable: "This preview supports up to 1,000 current track reviews.",
-      };
-    const body = { reviews };
-    const scope = JSON.stringify({ params, body });
-    if (state.playlistScope !== scope) state.playlistPage = 1;
-    state.playlistScope = scope;
-    const result = await request(
-      "/lastfm/analytics/playlist-preview",
-      { ...params, view: $("playlist-view").value, page: state.playlistPage },
-      signal,
-      "POST",
-      { body },
-    );
-    if (
-      result.snapshot !== params.snapshot ||
-      result.data.library_snapshot !== params.library_snapshot
-    )
-      throw new Error(
-        "The playlist sources changed. Check publication and try again.",
-      );
-    return {
-      ...result.data,
-      exportRequest: { params, body },
-      checking: status.checking,
-      unavailable: status.state === "stale" ? status.message : null,
-    };
-  } catch (error) {
-    if (error.name === "AbortError" || [401, 409].includes(error.status))
-      throw error;
-    return {
-      unavailable: error.message || "The playlist preview could not be loaded.",
-    };
-  }
-}
-
-async function exportPlaylistPreview() {
-  const current = state.data.playlistPreview;
-  if (!current?.summary?.playlist_tracks) return;
-  $("playlist-export").disabled = true;
-  const { params, body } = current.exportRequest;
-  const signal = state.controller.signal;
-  try {
-    const blob = await request(
-      "/lastfm/analytics/playlist-preview/csv",
-      params,
-      signal,
-      "POST",
-      { body, blob: true },
-    );
-    if (!signal.aborted)
-      download(`listening-playlist-${params.from}-${params.to}.csv`, blob);
-  } catch (error) {
-    if (!signal.aborted && error.status !== 401)
-      $("playlist-message").textContent =
-        error.status === 409
-          ? "A publication version expired. Check publication before exporting."
-          : "The playlist CSV could not be downloaded. Try again.";
-  } finally {
-    if (state.data.playlistPreview === current)
-      $("playlist-export").disabled = false;
-  }
-}
-
 function scheduleLibraryRefresh() {
   state.libraryTimer = setTimeout(() => {
     if (
       ["library", "playlist-preview", "rediscovery"].includes(state.tab) &&
       state.authenticated
     ) {
-      if (reviewView.isOpen) scheduleLibraryRefresh();
+      if (reviewView.isOpen || playlistView.reading) scheduleLibraryRefresh();
       else loadSelection();
     }
   }, 2000);
@@ -603,6 +528,7 @@ async function loadSelection(recoverVersion = true) {
   tagView.clear();
   mapView.clear();
   state.controller?.abort();
+  playlistView.clear();
   quiltView.clear();
   sessionView.clear();
   details.invalidate();
@@ -641,7 +567,8 @@ async function loadSelection(recoverVersion = true) {
       tasks.push(analytics("on-this-day"), analytics("eras"));
     if (state.tab === "library")
       tasks.push(libraryView.load(state.controller.signal));
-    if (state.tab === "playlist-preview") tasks.push(loadPlaylistPreview());
+    if (state.tab === "playlist-preview")
+      tasks.push(playlistView.load(state.controller.signal));
     if (state.tab === "tags") tasks.push(tagView.load(state.controller.signal));
     if (state.tab === "origins")
       tasks.push(mapView.load(state.controller.signal));
@@ -703,9 +630,7 @@ function renderView(results) {
     if (results[0].checking) scheduleLibraryRefresh();
   }
   if (state.tab === "playlist-preview") {
-    state.data.playlistPreview = results[0];
-    playlist.render(results[0], ctx.timezone);
-    $("history-spotify-export").disabled = !results[0].summary?.playlist_tracks;
+    playlistView.render(results[0]);
     if (results[0].checking) scheduleLibraryRefresh();
   }
   if (state.tab === "capsule") capsule.render(results[0], results[1]);
@@ -1054,9 +979,7 @@ function openBlastTrackPreview(range) {
   state.artist = null;
   state.artistName = "";
   state.selected = null;
-  state.playlistDestination = "existing";
-  state.playlistPage = 1;
-  $("playlist-view").value = "tracks";
+  playlistView.prepareExistingDestination();
   const tab = document.querySelector('[data-tab="playlist-preview"]');
   tab.click();
   tab.focus();
@@ -1069,18 +992,8 @@ document.addEventListener("spotify-export:tracks", (event) =>
   openBlastTrackPreview(event.detail),
 );
 $("history-spotify-export").addEventListener("click", () => {
-  const current = state.data.playlistPreview;
-  if (!current?.summary?.playlist_tracks) return;
-  const { params, body } = current.exportRequest;
-  spotifyExport.open(
-    {
-      name: `Listening history · ${params.from} to ${params.to}`,
-      destination: state.playlistDestination,
-      params,
-      source: { kind: "history", reviews: body.reviews },
-    },
-    request,
-  );
+  const selection = playlistView.spotifySelection();
+  if (selection) spotifyExport.open(selection, request);
 });
 $("spotify-export-resume").addEventListener("click", () =>
   spotifyExport.reconnect(request),
@@ -1088,22 +1001,6 @@ $("spotify-export-resume").addEventListener("click", () =>
 $("playlist-revisit").addEventListener("click", () => {
   document.querySelector('[data-tab="rediscovery"]').click();
 });
-$("playlist-view").addEventListener("change", () => {
-  state.playlistPage = 1;
-  loadSelection();
-});
-$("playlist-refresh").addEventListener("click", () => {
-  refreshPublications();
-});
-$("playlist-previous").addEventListener("click", () => {
-  state.playlistPage--;
-  loadSelection();
-});
-$("playlist-next").addEventListener("click", () => {
-  state.playlistPage++;
-  loadSelection();
-});
-$("playlist-export").addEventListener("click", exportPlaylistPreview);
 document.addEventListener("listening-auth-required", () =>
   showLogin("Enter your app password to continue."),
 );
@@ -1123,7 +1020,7 @@ document.addEventListener("click", (event) => {
   }
   if (button?.dataset.tab) {
     if (state.tab === "playlist-preview" && button.dataset.tab !== state.tab)
-      state.playlistDestination = "new";
+      playlistView.resetDestination();
     if (state.tab !== button.dataset.tab) charts.clearCharts();
     state.tab = button.dataset.tab;
     loadSelection();
@@ -1178,12 +1075,6 @@ window.addEventListener("resize", () => {
 setInterval(() => {
   if (state.authenticated && !document.hidden) checkStatus();
 }, 60000);
-if (
-  ["tracks", "duplicates", "unresolved"].includes(
-    parameters.get("playlist_view"),
-  )
-)
-  $("playlist-view").value = parameters.get("playlist_view");
 $("revisit-history").value =
   parameters.get("revisit_history") === "selection" ? "selection" : "year";
 const revisitHorizon = parameters.get("revisit_horizon");

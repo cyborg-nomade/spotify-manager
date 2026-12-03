@@ -71,14 +71,10 @@ function previewMessage(data) {
 
 export function render(data, timezone) {
   metrics(data.summary);
-  $("playlist-export").disabled = !data.summary?.playlist_tracks;
   $("playlist-source").textContent = data.source?.published_at
     ? `Liked tracks published ${recordedTime(Date.parse(data.source.published_at), timezone)}. ${data.source.message}`
     : data.source?.message || "";
   $("playlist-message").textContent = previewMessage(data);
-  $("playlist-previous").disabled = !data.options || data.options.page <= 1;
-  $("playlist-next").disabled =
-    !data.options || data.options.page * data.options.limit >= data.total;
   $("playlist-page").textContent = data.options
     ? `Page ${number(data.options.page)} · ${number(data.total)} tracks`
     : "";

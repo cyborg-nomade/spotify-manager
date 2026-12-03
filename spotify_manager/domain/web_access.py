@@ -54,6 +54,7 @@ LISTENING_ASSETS = frozenset(
         "library-bridge-v1.js",
         "library-review-v1.js",
         "playlist-preview-v1.js",
+        "playlist-view-v1.js",
         "spotify-export-v1.js",
         "rediscovery-v1.js",
         "tags-v1.js",
