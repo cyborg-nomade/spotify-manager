@@ -1308,6 +1308,17 @@ test("artist atlas maps only single-country evidence and keeps source-aware expo
   await expect(page.locator("#origin-progress")).toContainText(
     "Checking again",
   );
+  const evidence = await page
+    .locator("#origin-artists-table table")
+    .elementHandle();
+  await page
+    .getByRole("combobox", { name: "Map values", exact: true })
+    .selectOption("plays");
+  await expect(page).toHaveURL(/origin_metric=plays/);
+  await expect(page.locator("#origin-progress")).toContainText(
+    "Checking again",
+  );
+  expect(await evidence.evaluate((table) => table.isConnected)).toBe(true);
   await expect(page.locator("#origin-progress")).toContainText("complete", {
     timeout: 10000,
   });

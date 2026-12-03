@@ -19,7 +19,8 @@ import * as playlist from "./playlist-preview-v1.js?v=20";
 import * as rediscovery from "./rediscovery-v1.js?v=19";
 import * as spotifyExport from "./spotify-export-v1.js?v=19";
 import { TagAtlas } from "./tag-atlas-v1.js";
-import * as origins from "./origins-v1.js?v=12";
+import { ArtistMap } from "./artist-map-v1.js";
+import { isTemporaryLookupStatusError } from "./lookup-status-v1.js";
 import * as quilt from "./quilt-v1.js?v=10";
 import { ListeningSessions } from "./sessions-view-v1.js";
 import {
@@ -49,8 +50,6 @@ const state = {
   playlistPage: 1,
   playlistDestination: "new",
   playlistScope: null,
-  originPage: 1,
-  originTimer: null,
   quiltTimer: null,
   quiltAutoPending: false,
   data: {},
@@ -82,6 +81,14 @@ const tagView = new TagAtlas(state, {
   context,
   reload: loadSelection,
   filter: reloadTagFilters,
+});
+
+const mapView = new ArtistMap(state, {
+  parameters,
+  request,
+  analytics,
+  context,
+  reload: loadSelection,
 });
 
 function context() {
@@ -123,7 +130,7 @@ function showLogin(message = "") {
   clearTimeout(state.pollTimer);
   clearTimeout(state.libraryTimer);
   tagView.clear();
-  clearTimeout(state.originTimer);
+  mapView.clear();
   clearTimeout(state.quiltTimer);
   localStorage.removeItem("sm_pw");
   charts.clearCharts();
@@ -205,7 +212,7 @@ function applyPreset(preset) {
   state.rankingPage = 1;
   state.libraryPage = 1;
   tagView.resetPage();
-  state.originPage = 1;
+  mapView.resetPage();
 }
 
 function configure() {
@@ -698,7 +705,7 @@ async function updateLibraryReview(uri) {
 }
 
 function reloadTagFilters() {
-  state.originPage = 1;
+  mapView.resetPage();
   loadSelection();
 }
 
@@ -782,11 +789,6 @@ async function prefetchQuiltArtwork(signal) {
   }
 }
 
-function isTemporaryLookupStatusError(error) {
-  if (error.name === "AbortError") return false;
-  return error.status == null || error.status === 429 || error.status >= 500;
-}
-
 async function pollQuiltLookup() {
   if (state.tab !== "quilt" || !state.authenticated) return;
   const epoch = state.epoch;
@@ -854,121 +856,6 @@ async function quiltAction(cancel = false) {
   }
 }
 
-function originQuery() {
-  const values = {
-    evidence: $("origin-evidence").value,
-    q: $("origin-search").value,
-    page: state.originPage,
-    limit: 25,
-  };
-  if ($("origin-country").value) values.country = $("origin-country").value;
-  return values;
-}
-
-async function loadOrigins(recoverMetadata = true) {
-  try {
-    const status = await request(
-      "/lastfm/analytics/origins/status",
-      null,
-      state.controller.signal,
-    );
-    const data = await analytics("origins", {
-      ...originQuery(),
-      metadata_snapshot: status.metadata_snapshot,
-    });
-    return {
-      ...data,
-      lookup: status,
-      map_ready: await origins.prepare(state.controller.signal),
-    };
-  } catch (error) {
-    if (error.status === 409 && error.conflict === "origins") {
-      if (recoverMetadata) return loadOrigins(false);
-      return {
-        unavailable:
-          "Country metadata changed repeatedly. History remains available; retry this view shortly.",
-      };
-    }
-    if (
-      error.name === "AbortError" ||
-      error.status === 401 ||
-      error.status === 409
-    )
-      throw error;
-    return {
-      unavailable:
-        "Cached country metadata is unavailable. Your listening history remains available; retry this view later.",
-    };
-  }
-}
-
-function scheduleOriginPoll(delay = 2000) {
-  clearTimeout(state.originTimer);
-  clearTimeout(state.quiltTimer);
-  state.originTimer = setTimeout(pollOriginLookup, delay);
-}
-
-async function pollOriginLookup() {
-  if (state.tab !== "origins" || !state.authenticated) return;
-  const epoch = state.epoch;
-  try {
-    const status = await request(
-      "/lastfm/analytics/origins/status",
-      null,
-      state.controller?.signal,
-    );
-    if (epoch !== state.epoch || state.tab !== "origins") return;
-    origins.progress(status);
-    if (
-      !$("detail").open &&
-      status.metadata_snapshot !== state.data.origins?.metadata_snapshot
-    )
-      await loadSelection();
-    else if (
-      ["running", "cancelling"].includes(status.state) ||
-      $("detail").open
-    )
-      scheduleOriginPoll();
-  } catch (error) {
-    if (epoch !== state.epoch || state.tab !== "origins") return;
-    if (isTemporaryLookupStatusError(error)) {
-      $("origin-progress").textContent =
-        "Country lookup progress is temporarily unavailable. Checking again…";
-      scheduleOriginPoll(5000);
-    } else if (error.status !== 401 && error.name !== "AbortError") {
-      $("origin-progress").textContent =
-        "Country lookup progress could not be read. Reload the map to check again.";
-    }
-  }
-}
-
-async function originAction(action) {
-  try {
-    const parameters = {
-      refresh: query({
-        limit: $("origin-batch-size").value,
-        force: $("origin-force").checked,
-      }),
-      backfill: new URLSearchParams({ snapshot: state.snapshot }),
-      cancel: null,
-    };
-    const status = await request(
-      `/lastfm/analytics/origins/${action}`,
-      parameters[action],
-      undefined,
-      "POST",
-    );
-    if (!state.authenticated || state.tab !== "origins") return;
-    origins.progress(status);
-    scheduleOriginPoll();
-  } catch (error) {
-    if (error.status !== 401)
-      $("origin-progress").textContent =
-        error.message ||
-        "Origin lookup could not start. Cached history remains available.";
-  }
-}
-
 function showTab() {
   for (const tab of listeningViews) $("tab-" + tab).hidden = state.tab !== tab;
   document.querySelectorAll("[data-tab]").forEach((button) => {
@@ -1006,7 +893,7 @@ function renderChips() {
       state.rankingPage = 1;
       state.libraryPage = 1;
       tagView.resetPage();
-      state.originPage = 1;
+      mapView.resetPage();
       loadSelection();
     });
     container.append(button);
@@ -1043,13 +930,7 @@ function loading(value) {
     $("quilt-png").disabled = !state.data.quilt?.items?.length;
     $("quilt-csv").disabled = !state.data.quilt?.items;
   }
-  if (!value && state.tab === "origins") {
-    document
-      .querySelectorAll("#tab-origins [data-csv]")
-      .forEach((button) => (button.disabled = !state.data.origins?.items));
-    document.querySelector('[data-chart-export="origins"]').disabled =
-      !state.data.origins?.items || !state.data.origins?.map_ready;
-  }
+  if (!value && state.tab === "origins") mapView.syncExports();
 }
 
 function clearResults() {
@@ -1067,7 +948,7 @@ async function loadSelection(recoverVersion = true) {
   closeLibraryReview();
   clearTimeout(state.libraryTimer);
   tagView.clear();
-  clearTimeout(state.originTimer);
+  mapView.clear();
   clearTimeout(state.quiltTimer);
   state.controller?.abort();
   quilt.reset();
@@ -1110,7 +991,8 @@ async function loadSelection(recoverVersion = true) {
     if (state.tab === "library") tasks.push(loadLibrary());
     if (state.tab === "playlist-preview") tasks.push(loadPlaylistPreview());
     if (state.tab === "tags") tasks.push(tagView.load(state.controller.signal));
-    if (state.tab === "origins") tasks.push(loadOrigins());
+    if (state.tab === "origins")
+      tasks.push(mapView.load(state.controller.signal));
     if (state.tab === "quilt") tasks.push(loadQuilt());
     if (state.tab === "sessions") tasks.push(sessionView.load());
     if (state.tab === "scrobble-map") tasks.push(analytics("scrobble-map"));
@@ -1168,12 +1050,7 @@ function renderView(results) {
       void prefetchQuiltArtwork(state.controller.signal);
     }
   }
-  if (state.tab === "origins") {
-    state.data.origins = results[0];
-    origins.render(results[0], ctx);
-    if (["running", "cancelling"].includes(results[0].lookup?.state))
-      scheduleOriginPoll();
-  }
+  if (state.tab === "origins") mapView.render(results[0]);
   if (state.tab === "tags") tagView.render(results[0]);
   if (state.tab === "library") {
     state.data.library = results[0];
@@ -1231,7 +1108,7 @@ async function selectPeriod(start, end) {
   state.rankingPage = 1;
   state.libraryPage = 1;
   tagView.resetPage();
-  state.originPage = 1;
+  mapView.resetPage();
   charts.clearCharts();
   await loadSelection();
   await details.openRecords();
@@ -1272,7 +1149,7 @@ function applyDetailArtist(key, name) {
   state.rankingPage = 1;
   state.libraryPage = 1;
   tagView.resetPage();
-  state.originPage = 1;
+  mapView.resetPage();
   loadSelection();
 }
 
@@ -1286,7 +1163,7 @@ function selectRhythm(weekday, hour) {
   state.rankingPage = 1;
   state.libraryPage = 1;
   tagView.resetPage();
-  state.originPage = 1;
+  mapView.resetPage();
   loadSelection();
 }
 
@@ -1314,30 +1191,11 @@ function exportData(name) {
   if (name === "tags") return tagView.exportAllocation();
   if (name === "tag-artists") return tagView.exportArtists();
 
+  if (name === "origins") return mapView.exportCountries();
+  if (name === "origin-artists") return mapView.exportArtists();
+
   let headers = [],
     rows = [];
-  if (name === "origins" && data.origins?.items) {
-    headers = [
-      "Reported code",
-      "Reported country",
-      "Selected plays",
-      "Artists",
-      "Share of all selected plays",
-    ];
-    rows = origins.countriesCSV(data.origins);
-  }
-  if (name === "origin-artists" && data.origins?.items) {
-    headers = [
-      "Artist key",
-      "Artist",
-      "Actual selected plays",
-      "Name/country evidence",
-      "Exact-name candidates found",
-      "Candidate IDs and reported places",
-      "Retrieved at",
-    ];
-    rows = origins.artistsCSV(data.origins);
-  }
   if (name === "library" && data.library?.items) {
     headers = [
       "History key",
@@ -1374,19 +1232,6 @@ function exportData(name) {
   }
   if (headers.length) {
     const ctx = context();
-    if (["origins", "origin-artists"].includes(name)) {
-      ctx.notes = origins.notes(data.origins);
-      if (name === "origin-artists")
-        ctx.notes.push(
-          ["Country filter", data.origins.options.country || "All countries"],
-          ["Evidence filter", data.origins.options.evidence],
-          ["Artist search", data.origins.options.search],
-          [
-            "Export scope",
-            `Current page ${data.origins.page}; ${data.origins.total} matching artists`,
-          ],
-        );
-    }
     if (name === "library")
       ctx.notes = library.notes(data.library, data.library.options);
     exportCSV(name, headers, rows, ctx);
@@ -1438,7 +1283,7 @@ async function searchArtists() {
         state.rankingPage = 1;
         state.libraryPage = 1;
         tagView.resetPage();
-        state.originPage = 1;
+        mapView.resetPage();
         loadSelection();
       });
       target.append(button);
@@ -1483,7 +1328,7 @@ $("filters").addEventListener("submit", (event) => {
   state.rankingPage = 1;
   state.libraryPage = 1;
   tagView.resetPage();
-  state.originPage = 1;
+  mapView.resetPage();
   loadSelection();
 });
 $("timezone").addEventListener("input", () =>
@@ -1498,7 +1343,7 @@ $("reset").addEventListener("click", () => {
   state.rankingPage = 1;
   state.libraryPage = 1;
   tagView.resetPage();
-  state.originPage = 1;
+  mapView.resetPage();
   applyPreset("year");
   loadSelection();
 });
@@ -1513,14 +1358,14 @@ $("rank-kind").addEventListener("change", () => {
   state.rankingPage = 1;
   state.libraryPage = 1;
   tagView.resetPage();
-  state.originPage = 1;
+  mapView.resetPage();
   loadSelection();
 });
 $("rank-order").addEventListener("change", () => {
   state.rankingPage = 1;
   state.libraryPage = 1;
   tagView.resetPage();
-  state.originPage = 1;
+  mapView.resetPage();
   loadSelection();
 });
 let rankTimer;
@@ -1530,7 +1375,7 @@ $("rank-search").addEventListener("input", () => {
     state.rankingPage = 1;
     state.libraryPage = 1;
     tagView.resetPage();
-    state.originPage = 1;
+    mapView.resetPage();
     loadSelection();
   }, 300);
 });
@@ -1626,7 +1471,7 @@ $("library-filters").addEventListener("submit", (event) => {
   event.preventDefault();
   state.libraryPage = 1;
   tagView.resetPage();
-  state.originPage = 1;
+  mapView.resetPage();
   loadSelection();
 });
 $("library-refresh").addEventListener("click", () => {
@@ -1715,26 +1560,6 @@ $("quilt-png").addEventListener("click", async () => {
   }
 });
 
-$("origin-filters").addEventListener("submit", (event) => {
-  event.preventDefault();
-  state.originPage = 1;
-  loadSelection();
-});
-$("origin-metric").addEventListener("change", () => {
-  if (state.data.origins?.items) origins.render(state.data.origins, context());
-  persistSelection(state);
-});
-$("origin-fetch").addEventListener("click", () => originAction("refresh"));
-$("origin-backfill").addEventListener("click", () => originAction("backfill"));
-$("origin-cancel").addEventListener("click", () => originAction("cancel"));
-$("origin-previous").addEventListener("click", () => {
-  state.originPage--;
-  loadSelection();
-});
-$("origin-next").addEventListener("click", () => {
-  state.originPage++;
-  loadSelection();
-});
 $("scrobble-map-period").addEventListener("change", () =>
   scrobbleMap.renderHours(state.data.scrobbleMap),
 );
@@ -1796,22 +1621,10 @@ document.addEventListener("listening:select", (event) => {
     $("library-status").value = detail.status;
     state.libraryPage = 1;
     tagView.resetPage();
-    state.originPage = 1;
+    mapView.resetPage();
     loadSelection();
   }
-  if (detail.type === "origin-country") {
-    if (
-      ![...$("origin-country").options].some(
-        (option) => option.value === detail.country,
-      )
-    )
-      $("origin-country").append(
-        new Option(origins.countryName(detail.country), detail.country),
-      );
-    $("origin-country").value = detail.country;
-    state.originPage = 1;
-    loadSelection();
-  }
+  if (detail.type === "origin-country") mapView.selectCountry(detail.country);
   if (detail.type === "tag") tagView.selectTag(detail.key);
   if (detail.type === "entity") details.openEntity(detail.kind, detail.key);
   if (detail.type === "day") selectDay(detail.day);
@@ -1867,22 +1680,4 @@ $("quilt-size").value = ["9", "16", "25", "49"].includes(
 $("quilt-search").value = (parameters.get("quilt_q") || "").slice(0, 100);
 $("quilt-labels").checked = parameters.get("quilt_labels") !== "false";
 
-$("origin-metric").value =
-  parameters.get("origin_metric") === "artists" ? "artists" : "plays";
-$("origin-search").value = (parameters.get("origin_q") || "").slice(0, 100);
-if (
-  [...$("origin-evidence").options].some(
-    (option) => option.value === parameters.get("origin_evidence"),
-  )
-)
-  $("origin-evidence").value = parameters.get("origin_evidence");
-if (/^[A-Z]{2}$/.test(parameters.get("origin_country") || "")) {
-  $("origin-country").append(
-    new Option(
-      origins.countryName(parameters.get("origin_country")),
-      parameters.get("origin_country"),
-    ),
-  );
-  $("origin-country").value = parameters.get("origin_country");
-}
 authenticate();
