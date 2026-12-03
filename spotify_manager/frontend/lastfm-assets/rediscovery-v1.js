@@ -223,10 +223,7 @@ export function changeChoice(target) {
   )
     target.checked = false;
   cancelRead();
-  loaded.clear();
-  $("revisit-message").textContent = "";
-  $("revisit-tracks").replaceChildren();
-  updateButtons();
+  renderTracklists(selectedAlbums());
 }
 
 export function matchContext(index) {
@@ -265,15 +262,31 @@ export function refreshMatch(context, included) {
   changeChoice(select);
   if (included && !checkbox.disabled && selectedAlbums().length < maxAlbums) {
     checkbox.checked = true;
+    renderTracklists(selectedAlbums());
     updateButtons();
   }
 }
-function renderTracklists(choices) {
+
+function renderTracklists(choices, showMissing = false) {
   const panel = $("revisit-tracks");
+  const expanded = new Set(
+    Array.from(
+      panel.querySelectorAll('details[data-ready="true"][open]'),
+      (block) => block.dataset.uri,
+    ),
+  );
+  const visible = showMissing
+    ? choices
+    : choices.filter((album) => loaded.has(album.uri));
   panel.replaceChildren();
-  for (const album of choices) {
+  if (!visible.length) {
+    $("revisit-message").textContent = "";
+    return;
+  }
+  for (const album of visible) {
     const result = loaded.get(album.uri);
     const block = element("details", undefined, "revisit-tracklist");
+    block.dataset.uri = album.uri;
     const link = spotifyLink(album.uri, "Open album in Spotify");
     const heading = `${album.artist} — ${album.name}`;
     const count = result?.tracks.length;
@@ -290,6 +303,8 @@ function renderTracklists(choices) {
         element("p", result?.message || "Spotify did not return this album."),
       );
     } else {
+      block.dataset.ready = "true";
+      block.open = expanded.has(album.uri);
       const tracks = element("ol");
       tracks.setAttribute("role", "list");
       for (const track of result.tracks) {
@@ -348,9 +363,13 @@ export async function preview(request) {
     )
       throw Object.assign(new Error(), { status: 409 });
     for (const album of result.data.albums) loaded.set(album.uri, album);
-    renderTracklists(choices);
+    renderTracklists(choices, true);
   } catch (error) {
     if (controller.signal.aborted) return;
+    if (error.status === 409) {
+      loaded.clear();
+      renderTracklists(choices);
+    }
     $("revisit-message").textContent =
       error.status === 409
         ? "A publication changed. Use Find artists to reload the shortlist."
