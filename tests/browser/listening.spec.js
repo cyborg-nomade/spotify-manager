@@ -71,9 +71,10 @@ test("archive check failures keep the visible view and a completed refresh reloa
 }) => {
   await page.setViewportSize({ width: 390, height: 844 });
   const initial = page.waitForResponse(
-    (response) =>
+    async (response) =>
       new URL(response.url()).pathname === "/lastfm/analytics/status" &&
-      response.ok(),
+      response.ok() &&
+      Boolean((await response.json()).metadata),
   );
   await unlock(page);
   const ready = await (await initial).json();

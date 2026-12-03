@@ -184,8 +184,8 @@ async function request(path, query, signal, method = "GET", options = {}) {
     signal,
     cache: "no-store",
   });
-  signal?.throwIfAborted();
   if (response.status === 401) {
+    signal?.throwIfAborted();
     showLogin("Enter your app password to continue.");
     throw Object.assign(new Error("Authentication required."), { status: 401 });
   }
