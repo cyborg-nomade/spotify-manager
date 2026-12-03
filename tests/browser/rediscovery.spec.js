@@ -38,7 +38,8 @@ test("artists to revisit suggests an album, supports a swap, and exports its Spo
   const options = row.getByRole("combobox", { name: "Album for Old Favorite" });
   const alternate = options.locator("option").filter({ hasText: "Record 1" });
   await options.selectOption(await alternate.getAttribute("value"));
-  await row.getByRole("checkbox", { name: "Include Old Favorite" }).check();
+  const include = row.getByRole("checkbox", { name: "Include Old Favorite" });
+  await include.check();
   expect(tracklistRequests).toBe(0);
   const preview = page.getByRole("button", { name: "Preview album tracks" });
   const csvButton = page.getByRole("button", {
@@ -70,6 +71,14 @@ test("artists to revisit suggests an album, supports a swap, and exports its Spo
     csv.indexOf("Second song"),
   );
   expect(csv.indexOf("Second song")).toBeLessThan(csv.indexOf("Disc two"));
+  await include.uncheck();
+  await expect(album).toHaveCount(0);
+  await expect(csvButton).toBeDisabled();
+  await include.check();
+  await expect(album).toContainText("Old Favorite — Record 1");
+  await expect(csvButton).toBeEnabled();
+  await expect(preview).toBeDisabled();
+  expect(tracklistRequests).toBe(2);
   expect(
     await page.evaluate(
       () => document.documentElement.scrollWidth <= innerWidth,

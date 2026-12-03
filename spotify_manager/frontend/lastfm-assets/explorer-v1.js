@@ -17,20 +17,13 @@ import * as scrobbleMap from "./scrobble-map-v1.js";
 import { LibraryBridge } from "./library-bridge-v1.js";
 import { LibraryReview } from "./library-review-v1.js";
 import { PlaylistPreview } from "./playlist-view-v1.js";
-import * as rediscovery from "./rediscovery-v1.js?v=19";
+import { Rediscover } from "./rediscovery-view-v1.js";
 import * as spotifyExport from "./spotify-export-v1.js?v=19";
 import { TagAtlas } from "./tag-atlas-v1.js";
 import { ArtistMap } from "./artist-map-v1.js";
 import { AlbumQuilt } from "./album-quilt-v1.js";
 import { ListeningSessions } from "./sessions-view-v1.js";
-import {
-  element,
-  entityButton,
-  exportCSV,
-  number,
-  recordedTime,
-  renderTable,
-} from "./tables-v1.js?v=7";
+import { element, exportCSV, number, recordedTime } from "./tables-v1.js?v=7";
 
 const $ = (id) => document.getElementById(id);
 const parameters = new URLSearchParams(location.search);
@@ -101,10 +94,23 @@ const libraryView = new LibraryBridge(state, {
   refresh: refreshPublications,
 });
 
+const rediscoverView = new Rediscover(state, {
+  parameters,
+  request,
+  analytics,
+  context,
+  readPublication: readLibraryStatus,
+  reload: loadSelection,
+  refresh: refreshPublications,
+  openSpotify: spotifyExport.open,
+  openTrackPreview: openBlastTrackPreview,
+});
+
 const reviewView = new LibraryReview(state, {
   request,
   currentPublication: currentReviewPublication,
-  matchChanged: rediscovery.refreshMatch,
+  matchChanged: (scope, included) =>
+    rediscoverView.refreshMatch(scope, included),
 });
 
 const playlistView = new PlaylistPreview(state, {
@@ -142,7 +148,7 @@ function showLogin(message = "") {
   state.data = {};
   capsule.clear();
   playlistView.reset();
-  rediscovery.clear();
+  rediscoverView.clear();
   spotifyExport.lock();
   reviewView.close();
   libraryView.clear();
@@ -379,48 +385,9 @@ function scheduleLibraryRefresh() {
   }, 2000);
 }
 
-async function loadArtistRediscovery() {
-  const signal = state.controller.signal;
-  try {
-    const status = await readLibraryStatus(signal).catch((error) => {
-      if (error.name === "AbortError" || [401, 409].includes(error.status))
-        throw error;
-      return {};
-    });
-    const history = $("revisit-history").value;
-    const params = {
-      snapshot: state.snapshot,
-      from: history === "selection" ? $("revisit-from").value : state.from,
-      to: history === "selection" ? $("revisit-to").value : state.to,
-      tz: state.timezone,
-      history,
-      horizon: $("revisit-horizon").value,
-      minimum_plays: $("revisit-plays").value,
-      minimum_weeks: $("revisit-weeks").value,
-    };
-    if (status.snapshot) params.library_snapshot = status.snapshot;
-    const result = await request(
-      "/lastfm/analytics/rediscovery/artists",
-      params,
-      signal,
-    );
-    return {
-      ...result,
-      checking: status.checking,
-      libraryMessage: status.state === "stale" ? status.message : null,
-    };
-  } catch (error) {
-    if (error.name === "AbortError" || [401, 409].includes(error.status))
-      throw error;
-    return {
-      message: error.message || "Artist rediscovery could not be loaded.",
-    };
-  }
-}
-
 function currentReviewPublication(scope) {
   return scope.revisit
-    ? rediscovery.matchContext(scope.revisit.index)?.librarySnapshot
+    ? rediscoverView.matchContext(scope.revisit.index)?.librarySnapshot
     : libraryView.publication;
 }
 
@@ -520,8 +487,7 @@ function clearResults() {
 
 async function loadSelection(recoverVersion = true) {
   if (!state.snapshot) return;
-  if (state.tab === "rediscovery") rediscovery.cancelRead();
-  else rediscovery.clear();
+  rediscoverView.prepareSelection();
   reviewView.close();
   libraryView.clear();
   clearTimeout(state.libraryTimer);
@@ -559,10 +525,7 @@ async function loadSelection(recoverVersion = true) {
       );
     if (state.tab === "discovery") tasks.push(analytics("discovery"));
     if (state.tab === "rediscovery")
-      tasks.push(
-        analytics("rediscovery", rediscoveryQuery()),
-        loadArtistRediscovery(),
-      );
+      tasks.push(rediscoverView.load(state.controller.signal));
     if (state.tab === "capsule")
       tasks.push(analytics("on-this-day"), analytics("eras"));
     if (state.tab === "library")
@@ -598,7 +561,7 @@ async function loadSelection(recoverVersion = true) {
       }
     }
     clearResults();
-    if (state.tab === "rediscovery") rediscovery.clear();
+    if (state.tab === "rediscovery") rediscoverView.clear();
     $("view-error").textContent =
       error.message || "The selection could not be loaded. Retry shortly.";
     $("view-error").hidden = false;
@@ -648,20 +611,12 @@ function renderView(results) {
     state.data.discovery = results[0];
     discoveries.render(results[0], ctx);
   }
-  if (state.tab === "rediscovery") {
-    state.data.rediscovery = results[0];
-    charts.rediscovery(results[0], $("rediscovery-kind").value, ctx);
-    renderRediscovery();
-    rediscovery.render(results[1]);
-    if (results[1].checking) scheduleLibraryRefresh();
-  }
+  if (state.tab === "rediscovery" && rediscoverView.render(results[0]))
+    scheduleLibraryRefresh();
 }
 
-function revisitEra({ start, end }) {
-  $("revisit-history").value = "selection";
-  $("revisit-from").value = start;
-  $("revisit-to").value = end;
-  rediscovery.configureDates();
+function revisitEra(range) {
+  rediscoverView.setHistoricalRange(range);
   document.querySelector('[data-tab="rediscovery"]').click();
 }
 
@@ -678,35 +633,6 @@ async function selectPeriod(start, end) {
   charts.clearCharts();
   await loadSelection();
   await details.openRecords();
-}
-
-function renderRediscovery() {
-  const data = state.data.rediscovery;
-  $("rediscovery-description").textContent =
-    `Analysis date: ${data.as_of}. ${number(data.total)} matching favorites; showing up to 100 with the most historical plays. Later scrobbles are excluded.`;
-  renderTable(
-    "rediscovery-table",
-    [
-      "Favorite / artist",
-      "Historical plays",
-      "Last recorded",
-      "Days since last",
-    ],
-    data.items.map((item) => [
-      entityButton(item.entity, $("rediscovery-kind").value),
-      number(item.entity.plays),
-      recordedTime(item.entity.last_ms, state.timezone),
-      number(item.days_since_last),
-    ]),
-  );
-}
-
-function rediscoveryQuery() {
-  return {
-    kind: $("rediscovery-kind").value,
-    minimum_plays: $("minimum-plays").value,
-    minimum_gap: $("minimum-gap").value,
-  };
 }
 
 function applyDetailArtist(key, name) {
@@ -762,27 +688,7 @@ function exportData(name) {
 
   if (name === "library") return libraryView.exportCSV();
 
-  let headers = [],
-    rows = [];
-  if (name === "rediscovery" && data.rediscovery) {
-    headers = [
-      "Name",
-      "Artist",
-      "Historical plays",
-      "Days since last",
-      "First recorded UTC",
-      "Last recorded UTC",
-    ];
-    rows = data.rediscovery.items.map((item) => [
-      item.entity.name,
-      item.entity.artist,
-      item.entity.plays,
-      item.days_since_last,
-      new Date(item.entity.first_ms).toISOString(),
-      new Date(item.entity.last_ms).toISOString(),
-    ]);
-  }
-  if (headers.length) exportCSV(name, headers, rows, context());
+  if (name === "rediscovery") return rediscoverView.exportFavorites();
 }
 
 let artistTimer;
@@ -944,33 +850,6 @@ $("grain").addEventListener("change", () => loadSelection());
 $("evolution-mode").addEventListener("change", () =>
   taste.renderEvolution(state.data.evolution, context()),
 );
-$("rediscovery-filters").addEventListener("submit", (event) => {
-  event.preventDefault();
-  loadSelection();
-});
-$("revisit-history").addEventListener("change", () => {
-  const dates = rediscovery.historicalRange();
-  if (!$("revisit-from").value)
-    $("revisit-from").value = dates?.start || state.from;
-  if (!$("revisit-to").value) $("revisit-to").value = dates?.end || state.to;
-  rediscovery.configureDates();
-});
-$("revisit-filters").addEventListener("submit", (event) => {
-  event.preventDefault();
-  refreshPublications();
-});
-$("revisit-table").addEventListener("change", (event) =>
-  rediscovery.changeChoice(event.target),
-);
-$("revisit-preview").addEventListener("click", () =>
-  rediscovery.preview(request),
-);
-$("revisit-export").addEventListener("click", () => rediscovery.csv());
-$("revisit-spotify-export").addEventListener("click", () => {
-  const selection = rediscovery.spotifySelection();
-  if (selection) spotifyExport.open(selection, request);
-});
-
 function openBlastTrackPreview(range) {
   if (!range) return;
   state.from = range.start;
@@ -985,9 +864,6 @@ function openBlastTrackPreview(range) {
   tab.focus();
 }
 
-$("revisit-blast-preview").addEventListener("click", () =>
-  openBlastTrackPreview(rediscovery.historicalRange()),
-);
 document.addEventListener("spotify-export:tracks", (event) =>
   openBlastTrackPreview(event.detail),
 );
@@ -1032,7 +908,7 @@ document.addEventListener("click", (event) => {
     if (match) reviewView.open(match);
   }
   if (button?.dataset.revisitMatch !== undefined) {
-    const context = rediscovery.matchContext(button.dataset.revisitMatch);
+    const context = rediscoverView.matchContext(button.dataset.revisitMatch);
     if (context)
       reviewView.open({
         ...context,
@@ -1075,20 +951,4 @@ window.addEventListener("resize", () => {
 setInterval(() => {
   if (state.authenticated && !document.hidden) checkStatus();
 }, 60000);
-$("revisit-history").value =
-  parameters.get("revisit_history") === "selection" ? "selection" : "year";
-const revisitHorizon = parameters.get("revisit_horizon");
-if (["30", "90", "365"].includes(revisitHorizon))
-  $("revisit-horizon").value = revisitHorizon;
-$("revisit-plays").value = Math.max(
-  1,
-  Math.min(1000000, Number(parameters.get("revisit_plays")) || 50),
-);
-$("revisit-weeks").value = Math.max(
-  1,
-  Math.min(5200, Number(parameters.get("revisit_weeks")) || 3),
-);
-$("revisit-from").value = parameters.get("revisit_from") || "";
-$("revisit-to").value = parameters.get("revisit_to") || "";
-rediscovery.configureDates();
 authenticate();
