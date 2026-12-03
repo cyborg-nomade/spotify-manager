@@ -658,6 +658,76 @@ test("linked views stay visible on a single-row rail through tablet and phone si
   }
 });
 
+test("dismissed artist suggestions stay closed and the keyboard can choose a fresh result", async ({
+  page,
+}) => {
+  await page.setViewportSize({ width: 390, height: 844 });
+  await unlock(page);
+  await allTime(page);
+  await page.evaluate(() => {
+    const fetchRanking = window.fetch.bind(window);
+    let held = false;
+    window.fetch = async (input, options) => {
+      const response = await fetchRanking(input, options);
+      const url = new URL(input, location.href);
+      if (
+        held ||
+        url.pathname !== "/lastfm/analytics/rankings" ||
+        url.searchParams.get("q") !== "bé"
+      )
+        return response;
+      held = true;
+      const payload = await response.json();
+      await new Promise((resolve) => {
+        window.finishDismissedArtistSearch = resolve;
+      });
+      const replay = Response.json(payload);
+      const readBody = replay.json.bind(replay);
+      replay.json = async () => {
+        const body = await readBody();
+        setTimeout(() => {
+          window.dismissedArtistSearchHandled = true;
+        }, 0);
+        return body;
+      };
+      return replay;
+    };
+  });
+  const search = page.getByLabel("Artist filter", { exact: true });
+  const results = page.locator("#artist-results");
+  await search.fill("bé");
+  await page.waitForFunction(
+    () => typeof window.finishDismissedArtistSearch === "function",
+  );
+  await page
+    .getByRole("heading", { name: "Listening Explorer", exact: true })
+    .dispatchEvent("pointerdown", { pointerType: "touch" });
+  await page.evaluate(() => window.finishDismissedArtistSearch());
+  await page.waitForFunction(() => window.dismissedArtistSearchHandled);
+  await expect(results).toBeHidden();
+
+  await search.fill("ta");
+  const buttons = results.getByRole("button");
+  await expect(buttons.nth(1)).toBeVisible();
+  await search.press("ArrowDown");
+  await expect(buttons.first()).toBeFocused();
+  await page.keyboard.press("ArrowDown");
+  await expect(buttons.nth(1)).toBeFocused();
+  await page.keyboard.press("ArrowUp");
+  await expect(buttons.first()).toBeFocused();
+  await page.keyboard.press("Escape");
+  await expect(results).toBeHidden();
+  await expect(search).toBeFocused();
+  await expect(search).toHaveValue("ta");
+
+  await search.fill("bé");
+  await expect(results.getByRole("button", { name: /^Béta/ })).toBeVisible();
+  await search.press("ArrowDown");
+  await page.keyboard.press("Enter");
+  await expect(page.locator("#filter-chips")).toContainText("Béta");
+  await expect(results).toBeHidden();
+});
+
 test("artist search applies a visible filter and racing date requests settle correctly", async ({
   page,
 }) => {

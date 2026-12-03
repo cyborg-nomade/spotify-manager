@@ -64,6 +64,7 @@ LISTENING_ASSETS = frozenset(
         "tag-atlas-v1.js",
         "origins-v1.js",
         "artist-map-v1.js",
+        "artist-filter-v1.js",
         "lookup-status-v1.js",
         "quilt-v1.js",
         "album-quilt-v1.js",
