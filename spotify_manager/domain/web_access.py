@@ -60,6 +60,7 @@ LISTENING_ASSETS = frozenset(
         "artist-map-v1.js",
         "lookup-status-v1.js",
         "quilt-v1.js",
+        "album-quilt-v1.js",
         "sessions-v1.js",
         "sessions-view-v1.js",
         "world-110m-v1.geojson",
