@@ -34,6 +34,17 @@ test("the playlist reconciles repeated and unresolved plays and exports the full
   await expect(page.locator("#playlist-table tbody tr").first()).toContainText(
     "Song 0",
   );
+  const sourceReads = [];
+  page.on("request", (request) => {
+    const path = new URL(request.url()).pathname;
+    if (
+      [
+        "/lastfm/analytics/overview",
+        "/lastfm/analytics/library/status",
+      ].includes(path)
+    )
+      sourceReads.push(path);
+  });
   await page.locator("#playlist-view").selectOption("duplicates");
   await expect(page.locator("#playlist-table tbody tr")).toHaveCount(1);
   await expect(page.locator("#playlist-table")).toContainText("Repeat plays");
@@ -41,8 +52,28 @@ test("the playlist reconciles repeated and unresolved plays and exports the full
   await expect(page.locator("#playlist-table")).toContainText(
     "Multiple exact-name candidates",
   );
-  await page.locator("#playlist-next").click();
+  const previous = await page.locator("#playlist-table table").elementHandle();
+  await page.route(
+    (url) =>
+      url.pathname === "/lastfm/analytics/playlist-preview" &&
+      url.searchParams.get("page") === "2",
+    (route) =>
+      route.fulfill({
+        status: 503,
+        json: { detail: "Playlist page is busy." },
+      }),
+    { times: 1 },
+  );
+  const next = page.locator("#playlist-next");
+  await next.click();
+  await expect(page.locator("#playlist-message")).toContainText(
+    "The previous results are still visible.",
+  );
+  await expect(page.locator("#playlist-page")).toContainText("Page 1");
+  expect(await previous.evaluate((table) => table.isConnected)).toBe(true);
+  await next.click();
   await expect(page.locator("#playlist-page")).toContainText("Page 2");
+  expect(sourceReads).toEqual([]);
   const saved = page.waitForEvent("download");
   await page.getByRole("button", { name: "Download playlist CSV" }).click();
   const csv = await readFile(await (await saved).path(), "utf8");
