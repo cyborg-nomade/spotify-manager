@@ -1,4 +1,5 @@
 import { spotifyLink } from "./library-v1.js?v=15";
+import { isTemporaryLookupStatusError as isTemporaryStatusError } from "./lookup-status-v1.js";
 import { element, number, renderTable } from "./tables-v1.js?v=7";
 
 const $ = (id) => document.getElementById("spotify-export-" + id);
@@ -9,6 +10,8 @@ let request;
 let selection;
 let page;
 let timer;
+let progressRead;
+let refreshImmediately = false;
 let busy = false;
 let unlocked = false;
 let configured = null;
@@ -50,6 +53,8 @@ function clear() {
   $("dialog").close();
   controller?.abort();
   clearTimeout(timer);
+  progressRead = null;
+  refreshImmediately = false;
   selection = null;
   page = null;
   busy = false;
@@ -96,12 +101,12 @@ export function open(source, fetcher) {
 }
 
 export function reconnect(fetcher) {
-  const identity = remembered();
-  if (!identity) return;
+  if (!remembered()) return;
   begin(fetcher);
   $("form").hidden = true;
   $("review").hidden = true;
-  act((signal) => readPage(identity, 1, signal));
+  $("state").textContent = "Checking Spotify export status…";
+  readProgress();
 }
 
 function showDestination() {
@@ -167,28 +172,34 @@ function render(result) {
   $("pagination").hidden = status.total <= result.page_size;
 }
 
+function active(status) {
+  return ["running", "queued"].includes(status.stage);
+}
+
+function confirmedTracks(status) {
+  return `${number(status.added)} / ${number(status.total)} tracks confirmed`;
+}
+
 function renderStatus(status) {
   if (!page) return;
   page.status = status;
-  const active = ["running", "queued"].includes(status.stage);
   const review = status.stage === "prepared";
   $("edit").hidden = !selection || !review;
   $("confirm").hidden = !review && status.stage !== "paused";
   $("confirm").textContent = review
     ? "Confirm Spotify export"
     : "Recheck and resume";
-  $("pause").hidden = !active;
+  $("pause").hidden = !active(status);
   $("previous").disabled = busy || page.page <= 1;
   $("next").disabled = busy || page.page * page.page_size >= status.total;
   $("confirm").disabled = busy;
   $("pause").disabled = busy;
-  const progress = `${number(status.added)} / ${number(status.total)} tracks confirmed`;
   const observed = status.observed
     ? ` · ${number(status.observed)} seen in the last batch`
     : "";
   $("state").textContent = review
     ? "Review the destination and additions before confirming."
-    : `${progress}${observed}. ${status.message}`;
+    : `${confirmedTracks(status)}${observed}. ${status.message}`;
   $("link").replaceChildren();
   if (/^[A-Za-z0-9]{22}$/.test(status.playlist_id) && !review) {
     const link = element("a", "Open playlist in Spotify");
@@ -200,9 +211,10 @@ function renderStatus(status) {
   clearTimeout(timer);
 }
 
-async function act(action) {
+async function act(action, { observing = false } = {}) {
   if (busy || !controller) return;
   const signal = controller.signal;
+  let watch = true;
   busy = true;
   showDestination();
   if (page) renderStatus(page.status);
@@ -210,9 +222,17 @@ async function act(action) {
     await action(signal);
   } catch (error) {
     if (signal.aborted || error.status === 401) return;
-    if (error.status === 404 && !selection) remember(null);
-    $("state").textContent =
-      error.message || "The Spotify export could not be reached.";
+    if (observing && isTemporaryStatusError(error)) {
+      const progress = page ? confirmedTracks(page.status) + ". " : "";
+      $("state").textContent =
+        progress +
+        "Connection interrupted. Checking Spotify export status again…";
+    } else {
+      if (error.status === 404 && !selection) remember(null);
+      $("state").textContent =
+        error.message || "The Spotify export could not be reached.";
+      watch = !observing;
+    }
   } finally {
     if (!signal.aborted) {
       busy = false;
@@ -222,9 +242,8 @@ async function act(action) {
         $("next").disabled = page.page * page.page_size >= page.status.total;
         $("confirm").disabled = false;
         $("pause").disabled = false;
-        if (["running", "queued"].includes(page.status.stage))
-          timer = setTimeout(() => turnPage(page.page), 1200);
       }
+      if (watch) scheduleProgress();
     }
   }
 }
@@ -260,13 +279,69 @@ function prepare() {
   });
 }
 
+function fetchPage(identity, index, signal) {
+  return request(base + "/plans/" + identity, { page: index }, signal);
+}
+
 async function readPage(identity, index, signal) {
-  const result = await request(
-    base + "/plans/" + identity,
-    { page: index },
-    signal,
-  );
+  const result = await fetchPage(identity, index, signal);
   if (!signal.aborted) render(result);
+}
+
+function progressTarget() {
+  if (!unlocked || document.hidden || !$("dialog").open) return null;
+  if (page)
+    return active(page.status)
+      ? { identity: page.status.identity, index: page.page }
+      : null;
+  const identity = selection ? null : remembered();
+  return identity ? { identity, index: 1 } : null;
+}
+
+function scheduleProgress() {
+  clearTimeout(timer);
+  if (!progressTarget()) return;
+  timer = setTimeout(readProgress, refreshImmediately ? 0 : 1200);
+  refreshImmediately = false;
+}
+
+function resumeProgress() {
+  clearTimeout(timer);
+  if (!progressTarget()) return;
+  if (progressRead) {
+    refreshImmediately = true;
+    progressRead.abort();
+  } else if (!busy) readProgress();
+}
+
+async function readProgressPage({ identity, index }, signal) {
+  const read = new AbortController();
+  progressRead = read;
+  const abort = () => read.abort();
+  signal.addEventListener("abort", abort, { once: true });
+  try {
+    const result = await fetchPage(identity, index, read.signal);
+    if (read.signal.aborted) return;
+    if (
+      page?.status.identity === result.status.identity &&
+      page.page === result.page &&
+      page.page_size === result.page_size &&
+      page.status.total === result.status.total
+    )
+      renderStatus(result.status);
+    else render(result);
+  } catch (error) {
+    if (!read.signal.aborted) throw error;
+  } finally {
+    signal.removeEventListener("abort", abort);
+    if (progressRead === read) progressRead = null;
+  }
+}
+
+function readProgress() {
+  const target = progressTarget();
+  if (target)
+    act((signal) => readProgressPage(target, signal), { observing: true });
 }
 
 function turnPage(index) {
@@ -311,3 +386,6 @@ $("previous").addEventListener("click", () => turnPage(page.page - 1));
 $("next").addEventListener("click", () => turnPage(page.page + 1));
 $("confirm").addEventListener("click", () => changeJob("confirm"));
 $("pause").addEventListener("click", () => changeJob("pause"));
+document.addEventListener("visibilitychange", resumeProgress);
+window.addEventListener("online", resumeProgress);
+window.addEventListener("pageshow", resumeProgress);
