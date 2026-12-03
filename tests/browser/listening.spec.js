@@ -66,6 +66,75 @@ test("shell is private, charts render, and entity records paginate", async ({
   expect(failures).toEqual([]);
 });
 
+test("a delayed rejected sign-in cannot lock an Explorer session opened by a newer attempt", async ({
+  page,
+}) => {
+  await page.setViewportSize({ width: 390, height: 844 });
+  await page.goto("/lastfm");
+  await expect(page.locator("#login")).toBeVisible();
+  await page.evaluate(() => {
+    const read = window.fetch.bind(window);
+    window.fetch = async (input, options) => {
+      if (
+        input !== "/auth/check" ||
+        options.headers["X-App-Password"] !== "earlier-sample"
+      )
+        return read(input, options);
+      await new Promise((resolve) => {
+        window.finishEarlierSignIn = resolve;
+      });
+      return Response.json(
+        { detail: "The earlier password was rejected." },
+        { status: 401 },
+      );
+    };
+  });
+  const password = page.getByLabel("App password", { exact: true });
+  const signIn = page.getByRole("button", { name: "Unlock explorer" });
+  await password.fill("earlier-sample");
+  await signIn.click();
+  await page.waitForFunction(
+    () => typeof window.finishEarlierSignIn === "function",
+  );
+  await password.fill("browser-test-password");
+  await signIn.click();
+  await expect(page.locator("#workspace")).toHaveAttribute(
+    "aria-busy",
+    "false",
+  );
+  await page.evaluate(async () => {
+    window.finishEarlierSignIn();
+    await new Promise(requestAnimationFrame);
+  });
+  await expect(page.locator("#workspace")).toBeVisible();
+  await expect(page.locator("#login")).toBeHidden();
+  await expect(page.locator("#metric-plays")).not.toHaveText("—");
+});
+
+test("a connection failure at startup leaves the Explorer sign-in form available", async ({
+  page,
+}) => {
+  await page.route(
+    "**/auth/check",
+    (route) =>
+      route.fulfill({
+        status: 503,
+        json: { detail: "Connection unavailable." },
+      }),
+    { times: 1 },
+  );
+  await page.goto("/lastfm");
+  await expect(page.locator("#status")).toContainText(
+    "Could not connect to Spotify Manager",
+  );
+  await expect(page.locator("#login")).toBeVisible();
+  await page
+    .getByLabel("App password", { exact: true })
+    .fill("browser-test-password");
+  await page.getByRole("button", { name: "Unlock explorer" }).click();
+  await expect(page.locator("#workspace")).toBeVisible();
+});
+
 test("archive check failures keep the visible view and a completed refresh reloads it once", async ({
   page,
 }) => {

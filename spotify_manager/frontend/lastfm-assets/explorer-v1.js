@@ -8,7 +8,8 @@ import {
   shiftDay,
 } from "./selection-v1.js?v=2";
 import * as charts from "./charts-v1.js?v=12";
-import { ArchiveStatus, archiveMessage } from "./archive-status-v1.js";
+import { ArchiveStatus } from "./archive-status-v1.js";
+import { ExplorerSession } from "./explorer-session-v1.js";
 import { ListeningDetails } from "./listening-details-v1.js";
 import { TimeCapsule } from "./time-capsule-v1.js";
 import * as overview from "./overview-v1.js";
@@ -29,9 +30,7 @@ import { element, exportCSV, number, recordedTime } from "./tables-v1.js?v=7";
 const $ = (id) => document.getElementById(id);
 const parameters = new URLSearchParams(location.search);
 const state = {
-  password: localStorage.getItem("sm_pw") || "",
   authenticated: false,
-  epoch: 0,
   metadata: null,
   snapshot: null,
   ...readSelection(parameters),
@@ -42,6 +41,13 @@ const state = {
   controller: null,
   revision: 0,
 };
+
+const session = new ExplorerSession(state, {
+  opened: openWorkspace,
+  closed: clearWorkspace,
+  refresh: () => archiveStatus.check(true),
+});
+const request = session.request.bind(session);
 
 const details = new ListeningDetails(state, {
   read: analytics,
@@ -138,10 +144,7 @@ function context() {
   };
 }
 
-function showLogin(message = "") {
-  state.epoch++;
-  state.authenticated = false;
-  state.password = "";
+function clearWorkspace() {
   state.selectedSession = null;
   state.snapshot = null;
   state.metadata = null;
@@ -160,72 +163,13 @@ function showLogin(message = "") {
   clearTimeout(state.libraryTimer);
   tagView.clear();
   mapView.clear();
-  localStorage.removeItem("sm_pw");
   charts.clearCharts();
   details.close();
-  $("workspace").hidden = true;
-  $("login").hidden = false;
-  $("lock").hidden = true;
-  $("login-error").textContent = message;
-  $("archive-years").textContent = "Private listening archive";
-  $("archive-through").textContent =
-    "Unlock to explore your published history.";
-  archiveMessage("Your archive is locked.");
 }
 
-async function request(path, query, signal, method = "GET", options = {}) {
-  const suffix = query ? `?${new URLSearchParams(query)}` : "";
-  const headers = { "X-App-Password": state.password };
-  if (options.body !== undefined) headers["Content-Type"] = "application/json";
-  const response = await fetch(path + suffix, {
-    method,
-    headers,
-    body: options.body === undefined ? undefined : JSON.stringify(options.body),
-    signal,
-    cache: "no-store",
-  });
-  if (response.status === 401) {
-    signal?.throwIfAborted();
-    showLogin("Enter your app password to continue.");
-    throw Object.assign(new Error("Authentication required."), { status: 401 });
-  }
-  if (options.blob && response.ok) return response.blob();
-  const body = await response.json();
-  if (!response.ok) {
-    const message =
-      typeof body.detail === "string"
-        ? body.detail
-        : "Check the selected dates, timezone, and filter values.";
-    throw Object.assign(new Error(message), {
-      status: response.status,
-      conflict: response.headers.get("X-Listening-Conflict"),
-    });
-  }
-  return body;
-}
-
-async function authenticate() {
-  $("login-error").textContent = "";
-  const epoch = state.epoch;
-  try {
-    await request("/auth/check");
-    if (epoch !== state.epoch) return;
-    state.authenticated = true;
-    spotifyExport.unlock();
-    if (state.password) localStorage.setItem("sm_pw", state.password);
-    $("password").value = "";
-    $("login").hidden = true;
-    $("lock").hidden = false;
-    await archiveStatus.check();
-  } catch (error) {
-    if (epoch === state.epoch && error.status !== 401) {
-      archiveMessage(
-        "Could not connect to Spotify Manager. Check the connection and retry.",
-        true,
-      );
-      $("retry").hidden = false;
-    }
-  }
+async function openWorkspace() {
+  spotifyExport.unlock();
+  await archiveStatus.check();
 }
 
 function applyPreset(preset) {
@@ -690,15 +634,6 @@ async function searchArtists() {
   }
 }
 
-$("login").addEventListener("submit", (event) => {
-  event.preventDefault();
-  state.password = $("password").value;
-  authenticate();
-});
-$("lock").addEventListener("click", () => showLogin());
-$("retry").addEventListener("click", () =>
-  state.authenticated ? archiveStatus.check(true) : authenticate(),
-);
 $("filters").addEventListener("submit", (event) => {
   event.preventDefault();
   const timezone = $("timezone").value.trim();
@@ -815,9 +750,6 @@ $("spotify-export-resume").addEventListener("click", () =>
 $("playlist-revisit").addEventListener("click", () => {
   document.querySelector('[data-tab="rediscovery"]').click();
 });
-document.addEventListener("listening-auth-required", () =>
-  showLogin("Enter your app password to continue."),
-);
 $("scrobble-map-period").addEventListener("change", () =>
   scrobbleMap.renderHours(state.data.scrobbleMap),
 );
@@ -886,4 +818,4 @@ window.addEventListener("resize", () => {
   charts.resizeCharts();
   revealActiveView();
 });
-authenticate();
+session.authenticate();
