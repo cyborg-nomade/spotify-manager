@@ -106,10 +106,11 @@ It is intended for loopback development, tests, or another trusted wrapper.
 
 `spotify_manager/web.py` imports the same FastAPI application and adds:
 
-- `PasswordMiddleware`, using the `X-App-Password` request header;
-- the responsive cockpit at `/`;
-- the standalone Genre Reveal route at `/genre-reveal`; and
-- server-side Genre Reveal state endpoints.
+- `PasswordMiddleware` using the `X-App-Password` request header
+- The responsive cockpit at `/`
+- Listening Explorer at `/lastfm`
+- The standalone Genre Reveal route at `/genre-reveal`
+- Server-side Genre Reveal state endpoints
 
 The web entry point is `spotify_manager.web:app`. The Docker container starts it
 through `start.sh` on port 7860.
@@ -123,6 +124,11 @@ jobs after a browser reload.
 
 `spotify_manager/frontend/genre-reveal.html` is the preserved Every Noise
 nearest-neighbor route with server-backed completion state.
+
+`spotify_manager/frontend/lastfm.html` loads the Listening Explorer shell.
+Feature modules own their views and shared modules handle sign-in, publications,
+URL selections, and recorded-play details. See the
+[frontend refactor record](FRONTEND_REFACTOR.md) for the module map and releases.
 
 ## Internal layers
 
@@ -424,7 +430,7 @@ API job, authentication and web integration coverage at `tests/` root.
 Follow [Adding or changing a routine](ADDING_A_ROUTINE.md) for concrete route,
 application, domain and presenter navigation, dependency rules and the test
 recipe. Behavioral changes require a separate contract review; this refactor's
-frozen fixtures remain immutable. Frontend source restructuring is future work.
+frozen fixtures remain immutable.
 
 ## Known architectural constraints
 

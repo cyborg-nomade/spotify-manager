@@ -82,8 +82,9 @@ The [family request and return map](refactor/CALL_PATH_SIMPLIFICATION.md) and
 [named retained helpers](refactor/RETAINED_LEGACY_HELPERS.md) explain these paths.
 Native async execution owns pooled clients at the CLI/web lifetime boundary.
 Only proven independent catalog batches overlap; dependent pages, choices,
-mutations and checkpoints retain their order. Frontend source restructuring is
-a separate future refactor.
+mutations and checkpoints retain their order. The
+[Dead Air frontend refactor](FRONTEND_REFACTOR.md) records the subsequent cockpit
+and Listening Explorer module changes.
 
 ### Routine modules
 

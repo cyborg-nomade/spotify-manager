@@ -4,6 +4,9 @@ The companion page at **`/lastfm`** explores the complete published Last.fm
 history. Open **Explore ↗** beside Sync and Download in the cockpit's Last.fm
 row, or navigate directly to the page. It uses the existing app password.
 
+For the Dead Air rollout, view modules, and review evidence, see the
+[frontend refactor record](../FRONTEND_REFACTOR.md).
+
 ## Delivered views
 
 - **Overview:** exact scrobble/artist/track/album counts, calendar-day versus
