@@ -112,6 +112,10 @@ test("Dead Air keeps its navigation and panels aligned across viewport sizes", a
     );
     if (width >= 1024) {
       expect(libraryBox.x).toBeGreaterThan(discoveryBox.x + discoveryBox.width);
+      expect(libraryBox.y + libraryBox.height).toBeCloseTo(
+        discoveryBox.y + discoveryBox.height,
+        0,
+      );
     } else {
       expect(libraryBox.x).toBe(discoveryBox.x);
       expect(libraryBox.width).toBe(discoveryBox.width);
@@ -127,7 +131,8 @@ test("desktop cockpit columns stay aligned when annual progress expands", async 
 }) => {
   await page.setViewportSize({ width: 1440, height: 900 });
   await openCockpit(page);
-  const columns = await page.locator(".cockpit-column").evaluateAll((panels) =>
+  const columns = page.locator(".cockpit-column");
+  const initialLayout = await columns.evaluateAll((panels) =>
     panels.map((panel) => {
       const cards = Array.from(panel.children, (card) =>
         card.getBoundingClientRect(),
@@ -141,9 +146,9 @@ test("desktop cockpit columns stay aligned when annual progress expands", async 
       };
     }),
   );
-  expect(columns).toHaveLength(2);
-  expect(columns[0].top).toBe(columns[1].top);
-  for (const { gaps, rowGap } of columns) {
+  expect(initialLayout).toHaveLength(2);
+  expect(initialLayout[0].top).toBe(initialLayout[1].top);
+  for (const { gaps, rowGap } of initialLayout) {
     for (const gap of gaps) expect(gap).toBeCloseTo(rowGap);
   }
 
@@ -175,20 +180,23 @@ test("desktop cockpit columns stay aligned when annual progress expands", async 
   expect(instrumentFields[1].y).toBeLessThan(instrumentFields[2].y);
 
   const recovery = page.locator(".recovery-module");
-  const rightPanels = page.locator(".cockpit-column--right > section");
-  const recoveryBefore = await recovery.boundingBox();
-  const rightBefore = await rightPanels.evaluateAll((panels) =>
-    panels.map((panel) => panel.getBoundingClientRect().toJSON()),
-  );
+  const initialRecovery = await recovery.boundingBox();
+  const discovery = page.getByRole("region", { name: "Discovery tracks" });
+  const library = page.getByRole("region", { name: "Library instruments" });
+  const initialDiscovery = await discovery.boundingBox();
   const annual = page.getByRole("region", { name: "New Year's Routines" });
   await annual.getByRole("button", { name: "Run", exact: true }).click();
   await expect(annual.getByText("Choose a Spotify album")).toBeVisible();
-  expect((await recovery.boundingBox()).y).toBeGreaterThan(recoveryBefore.y);
-  expect(
-    await rightPanels.evaluateAll((panels) =>
-      panels.map((panel) => panel.getBoundingClientRect().toJSON()),
-    ),
-  ).toEqual(rightBefore);
+  expect((await recovery.boundingBox()).y).toBeGreaterThan(initialRecovery.y);
+  const expandedDiscovery = await discovery.boundingBox();
+  const expandedLibrary = await library.boundingBox();
+  expect(expandedDiscovery.y + expandedDiscovery.height).toBeGreaterThan(
+    initialDiscovery.y + initialDiscovery.height,
+  );
+  expect(expandedLibrary.y + expandedLibrary.height).toBeCloseTo(
+    expandedDiscovery.y + expandedDiscovery.height,
+    0,
+  );
 });
 
 test.describe("touch controls", () => {

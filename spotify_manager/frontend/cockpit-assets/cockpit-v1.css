@@ -991,6 +991,18 @@ details.commands[open] summary::after {
     grid-template-columns: minmax(0, 1fr);
     gap: var(--space);
     min-width: 0;
+    align-self: stretch;
+  }
+  .cockpit-column > :is(.card, .macro-module) {
+    display: flex;
+    flex-direction: column;
+  }
+  .cockpit-column > .card {
+    justify-content: center;
+  }
+  .cockpit-column .macro-grid {
+    flex: 1 0 auto;
+    align-content: space-between;
   }
   .recovery-grid,
   .discovery-grid,
