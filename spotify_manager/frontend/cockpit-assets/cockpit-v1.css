@@ -931,7 +931,8 @@ details.commands[open] summary::after {
   grid-template-columns: minmax(0, 1fr) auto;
   gap: 4px;
 }
-.lookup-grid .panel-strip > :is(h2, label, #albumReference),
+.lookup-grid .panel-strip > :is(h2, label),
+.lookup-grid .panel-strip > #albumReference,
 .palace-settings > :is(label, input, .analysis-actions) {
   grid-column: 1 / -1;
 }
@@ -991,52 +992,47 @@ details.commands[open] summary::after {
     gap: var(--space);
     min-width: 0;
   }
-  .cockpit-column--right {
-    display: flex;
-    flex-direction: column;
-    align-self: stretch;
-  }
-  .cockpit-column--right > section {
-    display: flex;
-    flex: 1 0 auto;
-    flex-direction: column;
-  }
-  .cockpit-column--right > .independent-module {
-    justify-content: center;
-  }
-  .cockpit-column--right .macro-grid {
-    flex: 1;
-    align-content: space-between;
-  }
-  .lookup-module {
-    grid-column: 1 / -1;
-  }
   .recovery-grid,
   .discovery-grid,
   .listening-grid,
-  .albums-grid {
+  .albums-grid,
+  .lookup-grid {
     grid-template-columns: minmax(0, 1fr);
   }
-  .lookup-grid {
-    grid-template-columns: repeat(3, minmax(0, 1fr));
+  .lookup-grid .panel-strip {
+    --lookup-title-width: minmax(7rem, 29%);
+    grid-template-columns: var(--lookup-title-width) minmax(0, 1fr) auto;
+  }
+  .lookup-grid .panel-strip > h2 {
+    grid-column: auto;
+    min-width: 0;
+  }
+  .lookup-grid .panel-strip > label:not([for="threshold"]) {
+    position: absolute;
+    width: 1px;
+    height: 1px;
+    overflow: hidden;
+    clip-path: inset(50%);
+    white-space: nowrap;
   }
   #albumEvaluationCard .panel-strip {
-    grid-template-columns: minmax(0, 1fr) 7rem auto;
-  }
-  #albumEvaluationCard .panel-strip > label[for="albumReference"] {
-    grid-area: 2 / 1;
+    grid-template-columns: var(--lookup-title-width) minmax(0, 1fr) 4.5rem auto;
   }
   #albumEvaluationCard .panel-strip > label[for="threshold"] {
-    grid-area: 2 / 2 / auto / -1;
+    grid-area: 1 / 2 / auto / 4;
+    justify-self: end;
+  }
+  #albumEvaluationCard .panel-strip > h2 {
+    grid-area: 2 / 1;
   }
   #albumEvaluationCard #albumReference {
-    grid-area: 3 / 1;
+    grid-area: 2 / 2;
   }
   #albumEvaluationCard #threshold {
-    grid-area: 3 / 2;
+    grid-area: 2 / 3;
   }
   #albumEvaluationCard .btns {
-    grid-area: 3 / 3;
+    grid-area: 2 / 4;
   }
   .panel-strip {
     row-gap: var(--small-gap);

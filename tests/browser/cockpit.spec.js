@@ -83,6 +83,9 @@ test("Dead Air keeps its navigation and panels aligned across viewport sizes", a
       return [...new Set(styles)];
     });
   expect(headingStyles).toEqual(["15px start lowercase"]);
+  const library = page.getByRole("region", { name: "Library instruments" });
+  const discographies = page.locator("#discographyCard");
+  const discovery = page.getByRole("region", { name: "Discovery tracks" });
   for (const width of [1440, 1024, 768, 600, 390, 320]) {
     await page.setViewportSize({ width, height: 900 });
     expect(
@@ -99,6 +102,20 @@ test("Dead Air keeps its navigation and panels aligned across viewport sizes", a
       };
     });
     expect(layout, `navigation at ${width}px`).toEqual({ rows: 1, fits: true });
+    const libraryBox = await library.boundingBox();
+    const discographiesBox = await discographies.boundingBox();
+    const discoveryBox = await discovery.boundingBox();
+    expect(libraryBox.x).toBe(discographiesBox.x);
+    expect(libraryBox.width).toBe(discographiesBox.width);
+    expect(libraryBox.y).toBeGreaterThan(
+      discographiesBox.y + discographiesBox.height,
+    );
+    if (width >= 1024) {
+      expect(libraryBox.x).toBeGreaterThan(discoveryBox.x + discoveryBox.width);
+    } else {
+      expect(libraryBox.x).toBe(discoveryBox.x);
+      expect(libraryBox.width).toBe(discoveryBox.width);
+    }
     await expect(
       page.getByRole("button", { name: "Download", exact: true }),
     ).toBeVisible();
@@ -117,7 +134,6 @@ test("desktop cockpit columns stay aligned when annual progress expands", async 
       );
       return {
         top: cards[0].top,
-        bottom: cards.at(-1).bottom,
         gaps: cards
           .slice(1)
           .map((card, index) => card.top - cards[index].bottom),
@@ -127,7 +143,6 @@ test("desktop cockpit columns stay aligned when annual progress expands", async 
   );
   expect(columns).toHaveLength(2);
   expect(columns[0].top).toBe(columns[1].top);
-  expect(columns[0].bottom).toBeCloseTo(columns[1].bottom, 0);
   for (const { gaps, rowGap } of columns) {
     for (const gap of gaps) expect(gap).toBeCloseTo(rowGap);
   }
@@ -138,45 +153,42 @@ test("desktop cockpit columns stay aligned when annual progress expands", async 
       groups.map((group) => group.getBoundingClientRect().left),
     );
   expect(new Set(sourceActions).size).toBe(1);
-  const instrumentActions = await page
-    .locator(".lookup-grid .btns")
-    .evaluateAll((groups) =>
-      groups.map((group) => group.getBoundingClientRect().top),
+  const instrumentFields = await page
+    .locator(".lookup-grid .panel-strip")
+    .evaluateAll((strips) =>
+      strips.map((strip) => {
+        const heading = strip.querySelector("h2").getBoundingClientRect();
+        const field = strip
+          .querySelector('input[type="text"]')
+          .getBoundingClientRect();
+        return {
+          x: field.x,
+          y: field.y,
+          inline: heading.right <= field.left && heading.bottom > field.top,
+        };
+      }),
     );
-  expect(new Set(instrumentActions).size).toBe(1);
-  const albumLabels = await page
-    .locator("#albumEvaluationCard .panel-strip > label")
-    .evaluateAll((labels) =>
-      labels.map((label) => label.getBoundingClientRect().toJSON()),
-    );
-  expect(albumLabels[0].right).toBeLessThan(albumLabels[1].left);
-  expect(albumLabels[0].top).toBe(albumLabels[1].top);
+  expect(instrumentFields.every((field) => field.inline)).toBe(true);
+  expect(new Set(instrumentFields.map((field) => field.x)).size).toBe(1);
+  expect(instrumentFields).toHaveLength(3);
+  expect(instrumentFields[0].y).toBeLessThan(instrumentFields[1].y);
+  expect(instrumentFields[1].y).toBeLessThan(instrumentFields[2].y);
 
   const recovery = page.locator(".recovery-module");
   const rightPanels = page.locator(".cockpit-column--right > section");
   const recoveryBefore = await recovery.boundingBox();
-  const heightsBefore = await rightPanels.evaluateAll((panels) =>
-    panels.map((panel) => panel.getBoundingClientRect().height),
+  const rightBefore = await rightPanels.evaluateAll((panels) =>
+    panels.map((panel) => panel.getBoundingClientRect().toJSON()),
   );
   const annual = page.getByRole("region", { name: "New Year's Routines" });
   await annual.getByRole("button", { name: "Run", exact: true }).click();
   await expect(annual.getByText("Choose a Spotify album")).toBeVisible();
   expect((await recovery.boundingBox()).y).toBeGreaterThan(recoveryBefore.y);
-  const heightGains = await rightPanels.evaluateAll(
-    (panels, before) =>
-      panels.map(
-        (panel, index) => panel.getBoundingClientRect().height - before[index],
-      ),
-    heightsBefore,
-  );
-  expect(heightGains[0]).toBeGreaterThan(0);
-  for (const gain of heightGains) expect(gain).toBeCloseTo(heightGains[0], 0);
-  const discovery = await page.locator(".discovery-module").boundingBox();
-  const discographies = await page.locator("#discographyCard").boundingBox();
-  expect(discographies.y + discographies.height).toBeCloseTo(
-    discovery.y + discovery.height,
-    0,
-  );
+  expect(
+    await rightPanels.evaluateAll((panels) =>
+      panels.map((panel) => panel.getBoundingClientRect().toJSON()),
+    ),
+  ).toEqual(rightBefore);
 });
 
 test.describe("touch controls", () => {

@@ -18,10 +18,10 @@ records the earlier backend work. [Full frontend change history](https://github.
 | Explorer shared interactions | Improved Spotify export progress and reconnection, archive publication checks, sign-in, and artist suggestions. Added keyboard navigation for artist suggestions and verified outside-tap dismissal in mobile WebKit. | [#137](https://github.com/cyborg-nomade/spotify-manager/pull/137), [#138](https://github.com/cyborg-nomade/spotify-manager/pull/138), [#139](https://github.com/cyborg-nomade/spotify-manager/pull/139), [#140](https://github.com/cyborg-nomade/spotify-manager/pull/140) |
 
 The shared design uses translucent panels, steel trim, compact controls, and
-consistent panel headings. The cockpit uses the roomier right-hand panels on
-desktop and a stacked layout at phone widths. Terminal controls toggle on touch
-and support hover and pinning on desktop. Explorer keeps the current tab in view
-on its horizontally scrollable navigation row.
+consistent panel headings. Library instruments sit below Discographies in the
+right column on desktop. The cockpit stacks at phone widths. Terminal controls
+toggle on touch and support hover and pinning on desktop. Explorer keeps the
+current tab in view on its horizontally scrollable navigation row.
 
 ## Where to make changes
 
