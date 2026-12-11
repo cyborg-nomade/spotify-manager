@@ -39,8 +39,8 @@ and may replace the fourth unless it is explicitly copied or committed.
 
 `Dockerfile` performs a lockfile-faithful production `uv sync` on Python 3.14,
 copies the package, switches to unprivileged UID 1000, and starts `start.sh`.
-Startup writes each configured `*_SPOTIPY_CACHE_JSON` secret to its isolated
-mode-600 cache and starts Uvicorn on `0.0.0.0:${PORT:-7860}`.
+Startup writes `APP5_SPOTIPY_CACHE_JSON` to a mode-600 cache and runs Uvicorn on
+`0.0.0.0:${PORT:-7860}` with App 5 as the sole Spotify credential.
 
 The working directory is `/Users/uriel.fiori/dev/spotify-manager`. Files under
 `spotify_manager/files/` are writable but remain container-local unless they
@@ -83,20 +83,21 @@ state backend uses this cached token unless `SPOTIFY_MANAGER_STATE_TOKEN` is set
 
 ### 3. Prepare Spotify OAuth caches
 
-Register the exact loopback redirect URI in every Spotify application:
+Register the exact loopback redirect URI in `python-spotify-manager5`:
 
 ```text
 http://127.0.0.1:8080/callback
 ```
 
-Fill the primary and optional app credentials in `.env`, then run:
+For a fresh headless grant, use the App 5 client pair as the primary pair in an
+isolated local configuration and run:
 
 ```console
 just refresh-spotify-tokens
 ```
 
-Each refresh token belongs to its issuing app. Do not combine one cache with a
-different client id or secret.
+Use that App 5 grant for the Space cache secret. Existing App 5 caches are also
+valid if they still refresh. Each refresh token belongs to its issuing client ID.
 
 ### 4. Configure Space secrets
 
@@ -106,9 +107,9 @@ Required operational secrets are:
 | --- | --- |
 | `APP_PASSWORD` | Password entered in the cockpit. |
 | `AUTOMATION_TOKEN` | High-entropy token shared only with GitHub Actions. |
-| `SPOTIPY_CLIENT_ID` / `SPOTIPY_CLIENT_SECRET` | Primary Spotify app. |
+| `APP5_CLIENT_ID` / `APP5_CLIENT_SECRET` | Client pair for `python-spotify-manager5`. |
 | `SPOTIPY_REDIRECT_URI` | Exact registered loopback URI. |
-| `SPOTIPY_CACHE_JSON` | Complete primary OAuth cache. |
+| `APP5_SPOTIPY_CACHE_JSON` | Complete OAuth cache issued to App 5. |
 | `SPOTIFY_MANAGER_STATE_TOKEN` | HF token with state-dataset read/write access. |
 | `SPOTIFY_MANAGER_DATA_TOKEN` | HF token with library-data read/write access. |
 
@@ -119,9 +120,14 @@ The GitHub repository needs these Actions secrets:
 | `HF_SPACE_TOKEN` | Read access to the private Space. |
 | `AUTOMATION_TOKEN` | Must exactly match the Space secret. |
 
-For app5 through app8, configure each complete client-id, client-secret, and
-cache triplet. Add the playlist and Last.fm settings listed in
-[`docs/CONFIGURATION.md`](docs/CONFIGURATION.md).
+The launcher uses the existing App 5 triplet as the web client's primary
+credential. After deploying, check the `seeded sole Spotify token cache for app5`
+startup line and verify a read of a configured private playlist. Remove the old
+`SPOTIPY_CLIENT_ID`, `SPOTIPY_CLIENT_SECRET`, `SPOTIPY_CACHE_JSON` and App 6–8
+credential triplets from the Space after the smoke check. Keep
+`SPOTIPY_REDIRECT_URI`. The process already excludes the old and alternate
+credentials at startup, so secret cleanup can follow the smoke check. Add the
+playlist and Last.fm settings listed in [`docs/CONFIGURATION.md`](docs/CONFIGURATION.md).
 
 The state repository and filename have working defaults. Override them only
 when intentionally moving the shared state:
@@ -303,10 +309,9 @@ Reload the state and retry. Do not use `--force` merely to bypass a conflict.
 
 ### Spotify 429 or 5xx
 
-429 handling rotates configured Spotify credentials and honors Retry-After.
-Transient 500/502/503/504 and connection resets use bounded retries. A cold
-Space can need one warm-up request; repeated failure is an upstream or credential
-incident, not a reason to clear shared state.
+The Space uses only App 5. On a 429, check the response reason and honor
+`Retry-After`. For `QUOTA_EXCEEDED`, pause the affected work until Spotify's
+retry time. Transient 500/502/503/504 and connection resets use bounded retries.
 
 ### HTTP 409 after page reload
 
