@@ -18,6 +18,7 @@ from spotify_manager.infrastructure import library_analysis_backups as backups
 from spotify_manager.infrastructure.library_analysis_errors import AnalysisFailure
 from spotify_manager.infrastructure.library_analysis_restore import restore_library_sync
 from spotify_manager.infrastructure.library_analysis_retry import LibraryRetry
+from spotify_manager.infrastructure.spotify.retry import SpotifyQuotaError
 from tests.application.library_analysis_memory import AnalysisMemory
 from tests.application.library_analysis_memory import memory_session
 
@@ -152,6 +153,24 @@ async def test_repeated_rate_limits_retry_the_same_request_until_success(
     assert script.delays == ([] if interactive else [90, 7200, 3, 1])
     events = [name for name, _value in memory.effects]
     assert events == ["rate_limit_retry_scheduled", "echo"] * 4
+
+
+async def test_quota_exhaustion_follows_the_pause_path(tmp_path: Path) -> None:
+    """Keep the supplied retry time and leave resumable library work paused."""
+    memory = AnalysisMemory()
+    session = await memory_session(memory, tmp_path)
+    failure = SpotifyException(
+        429, -1, "quota", reason="QUOTA_EXCEEDED", headers={"Retry-After": "7200"}
+    )
+    script = RetryScript(deque([failure]))
+    retry = LibraryRetry(
+        session.paths, session.checkpoint, session.files, memory, script, script, 0, 0
+    )
+    with pytest.raises(SpotifyQuotaError) as observed:
+        await _read(retry, script)
+    assert observed.value.retry_after_seconds == 7200
+    assert script.notices == []
+    assert script.delays == []
 
 
 async def test_rate_limit_without_header_uses_increasing_fallback_wait(

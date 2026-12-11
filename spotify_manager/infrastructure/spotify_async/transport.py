@@ -12,7 +12,10 @@ from spotipy.exceptions import SpotifyException
 from spotify_manager.application.ports.spotify_async import AsyncWait
 from spotify_manager.application.ports.spotify_async import SpotifyJson
 from spotify_manager.application.ports.spotify_async import SpotifyRequest
+from spotify_manager.infrastructure.async_signal import JOB_CANCELLATION
 from spotify_manager.infrastructure.cli_cancellation import INVOCATION_WAIT
+from spotify_manager.infrastructure.spotify.retry import get_retry_after_seconds
+from spotify_manager.infrastructure.spotify.retry import is_spotify_quota_error
 from spotify_manager.infrastructure.spotify_async.blocking import finish_blocking
 from spotify_manager.infrastructure.spotify_async.credentials import Credentials
 from spotify_manager.infrastructure.spotify_async.credentials import CredentialToken
@@ -46,11 +49,13 @@ class RequestAttempts:
         attempted: Credential indices already tried by this request.
         connections: Completed outer GET connection retries.
         credential: Selected app retained across this request's connection retries.
+        rate_limits: Completed automatic throttling waits for the selected app.
     """
 
     attempted: set[int] = field(default_factory=set)
     connections: int = 0
     credential: int = 0
+    rate_limits: int = 0
 
 
 @dataclass
@@ -175,8 +180,11 @@ class NativeSpotifyTransport:
     async def _rate_limit(
         self, error: SpotifyException, attempts: RequestAttempts
     ) -> None:
-        if error.http_status != 429:
+        if error.http_status != 429 or is_spotify_quota_error(error):
             raise error
+        if len(self.credentials.entries) == 1 and self.profile.rate_limit_retries:
+            await self._wait_for_rate_limit(error, attempts)
+            return
         index = attempts.credential
         label = self.credentials.entries[index].source.label
         self.credentials.output.echo(
@@ -189,6 +197,27 @@ class NativeSpotifyTransport:
             "All configured Spotify credential sets are rate-limited or unavailable."
         )
         raise error
+
+    async def _wait_for_rate_limit(
+        self, error: SpotifyException, attempts: RequestAttempts
+    ) -> None:
+        if (
+            error.reason is not None
+            or attempts.rate_limits >= self.profile.rate_limit_retries
+        ):
+            raise error
+        delay = get_retry_after_seconds(error)
+        delay = 1 if delay is None else delay
+        attempts.rate_limits += 1
+        self.credentials.output.echo(
+            f"Spotify rate limited this request. Retrying in {delay} seconds "
+            f"(retry {attempts.rate_limits} of {self.profile.rate_limit_retries})."
+        )
+        cancellation = JOB_CANCELLATION.get()
+        if cancellation is None:
+            await self.wait.sleep(delay)
+        elif await cancellation.wait(delay) or cancellation.is_set():
+            raise error
 
     async def _connection_failure(
         self,

@@ -5,6 +5,7 @@ from collections.abc import Coroutine
 from dataclasses import dataclass
 from dataclasses import field
 
+from spotify_manager.infrastructure.async_signal import JOB_CANCELLATION
 from spotify_manager.infrastructure.async_signal import AsyncSignal
 from spotify_manager.infrastructure.spotify_async.blocking import finish_blocking
 
@@ -50,14 +51,19 @@ class JobTasks:
             operation.close()
             raise RuntimeError("Job runtime is shutting down.")
         self._prune()
-        task = asyncio.create_task(self._execute(operation), name=name)
+        task = asyncio.create_task(self._execute(operation, cancellation), name=name)
         self._running.append(RunningJob(task, cancellation))
 
-    async def _execute(self, operation: Coroutine[object, object, None]) -> None:
+    async def _execute(
+        self, operation: Coroutine[object, object, None], cancellation: AsyncSignal
+    ) -> None:
+        token = JOB_CANCELLATION.set(cancellation)
         try:
             await operation
         except (KeyboardInterrupt, SystemExit) as error:
             raise BackgroundControlError(str(error)) from error
+        finally:
+            JOB_CANCELLATION.reset(token)
 
     def _prune(self) -> None:
         pending = []

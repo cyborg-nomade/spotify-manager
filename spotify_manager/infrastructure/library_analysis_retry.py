@@ -19,6 +19,8 @@ from spotify_manager.domain.library_analysis_values import LibrarySyncError
 from spotify_manager.domain.library_analysis_values import RetryNotice
 from spotify_manager.domain.library_analysis_values import RetryWait
 from spotify_manager.infrastructure.spotify.retry import get_retry_after_seconds
+from spotify_manager.infrastructure.spotify.retry import handle_spotify_exception
+from spotify_manager.infrastructure.spotify.retry import is_spotify_quota_error
 
 
 @dataclass(frozen=True)
@@ -215,6 +217,8 @@ class LibraryAttemptPolicy:
         return False
 
     async def _spotify_failure(self, error: SpotifyException) -> None:
+        if is_spotify_quota_error(error):
+            handle_spotify_exception(error)
         if error.http_status == 429:
             self.rate_limits += 1
             await self.retry._rate_limit_wait(error, self.rate_limits, self.description)

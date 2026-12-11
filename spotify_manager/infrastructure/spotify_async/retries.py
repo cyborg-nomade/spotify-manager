@@ -25,12 +25,14 @@ class RetryProfile:
         status_retries: Original HTTP status retry limit.
         statuses: Original selected status list, including the disabled sentinel.
         backoff: Original urllib3 exponential backoff factor.
+        rate_limit_retries: Automatic retries of ordinary Spotify throttles.
     """
 
     retries: int = 5
     status_retries: int = 5
     statuses: tuple[int, ...] = (500, 502, 503, 504)
     backoff: float = 0.3
+    rate_limit_retries: int = 0
 
     def adapter(self) -> Retry:
         """Create independent adapter state for one outer request attempt.

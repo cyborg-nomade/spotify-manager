@@ -47,6 +47,10 @@ class SpotifyRateLimitError(RuntimeError):
         self.retry_after_seconds = retry_after_seconds
 
 
+class SpotifyQuotaError(SpotifyRateLimitError):
+    """Report that Spotify's shared account quota was exhausted."""
+
+
 class SpotifyTransientServerError(RuntimeError):
     """Raised when temporary failures exhaust the original retry limit.
 
@@ -249,9 +253,23 @@ def handle_spotify_exception(exc: SpotifyException) -> None:
         SpotifyException: Any other status retains the original exception.
     """
     retry_after_seconds = get_retry_after_seconds(exc)
+    if is_spotify_quota_error(exc):
+        raise SpotifyQuotaError(retry_after_seconds) from exc
     if exc.http_status == 429:
         raise SpotifyRateLimitError(retry_after_seconds) from exc
     raise exc
+
+
+def is_spotify_quota_error(error: SpotifyException) -> bool:
+    """Detect Spotify's account-level quota response.
+
+    Args:
+        error: Error carrying Spotify's HTTP status and structured reason.
+
+    Returns:
+        Whether automatic rate-limit recovery should leave the request paused.
+    """
+    return error.http_status == 429 and error.reason == "QUOTA_EXCEEDED"
 
 
 @dataclass(frozen=True)

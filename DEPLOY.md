@@ -309,9 +309,11 @@ Reload the state and retry. Do not use `--force` merely to bypass a conflict.
 
 ### Spotify 429 or 5xx
 
-The Space uses only App 5. On a 429, check the response reason and honor
-`Retry-After`. For `QUOTA_EXCEEDED`, pause the affected work until Spotify's
-retry time. Transient 500/502/503/504 and connection resets use bounded retries.
+The Space uses only App 5. Ordinary 429 responses retry the same request after
+`Retry-After`. The standard web transport allows three retries, and library
+refresh jobs keep their existing cancellable retry and checkpoint flow.
+`QUOTA_EXCEEDED` pauses affected routine work until Spotify's retry time.
+Transient 500/502/503/504 and connection resets use bounded retries.
 
 ### HTTP 409 after page reload
 

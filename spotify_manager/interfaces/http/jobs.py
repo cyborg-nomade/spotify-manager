@@ -2088,7 +2088,7 @@ async def _lifespan(_app: FastAPI) -> AsyncIterator[None]:
     _app.state.listening_covers = listening_cover_enrichment(gate)
     try:
         await _app.state.listening_origins.restore()
-        async with ExecutionRuntime() as runtime:
+        async with ExecutionRuntime(rate_limit_retries=3) as runtime:
             _app.state.execution = runtime
             _app.state.listening_album_tracklists = listening_album_tracklists(runtime)
             _app.state.listening_exports = PlaylistExportRuntime(
