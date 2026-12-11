@@ -64,6 +64,11 @@ The web **Data signal board** refreshes the working copies of albums, tracks,
 and artists independently. It shows working-copy timestamps for Spotify and
 the published scrobble timestamp for Last.fm. Scheduled refreshes publish
 Last.fm scrobble history.
+
+**Download Spotify mirrors** returns these three working files and a manifest
+with their timestamps and checksums. The attachment uses existing copies and
+requires the Cockpit password. Save it on your own storage before a Space
+rebuild if you want to preserve the current working versions.
 Albums and tracks default to an incremental recent refresh: new items are merged
 without removing older mirror entries. Artists still require a cursor walk, but
 recent mode avoids extra reconciliation passes. Use full mode occasionally to

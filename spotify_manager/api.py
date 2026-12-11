@@ -2268,6 +2268,25 @@ def library_mirror_files_status() -> LibraryMirrorFilesStatus:
 
 
 @app.api_route(
+    "/library-mirrors/download",
+    methods=["GET"],
+    response_class=Response,
+    description="Download Spotify working collections and their checksums as a ZIP.",
+    responses={
+        200: {
+            "content": {
+                "application/zip": {"schema": {"type": "string", "format": "binary"}}
+            }
+        },
+        409: {"description": "A required Spotify working copy is missing or invalid."},
+    },
+)
+def download_spotify_mirrors() -> Response:
+    """Return the working collections under the deployment password gate."""
+    return history_download_http.download_spotify_mirrors()
+
+
+@app.api_route(
     "/scrobble-history/download",
     methods=["GET"],
     response_class=FileResponse,

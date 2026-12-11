@@ -1,7 +1,7 @@
 import { PlaylistJob, playlistJobState, renderLog } from "./playlist-job-v1.js";
-import { api, hasPassword } from "./requests-v1.js";
+import { api, downloadAttachment, hasPassword } from "./requests-v1.js";
 import { loadServerFilesStatus, setMirrorMode } from "./signal-board-v1.js";
-import { esc, renderResult, showToast } from "./ui-v1.js";
+import { esc, renderResult, setBusy, showToast } from "./ui-v1.js";
 
 const mirrorJobsPath = "/commands/library-analysis-jobs";
 const mirrorLabels = { albums: "Albums", tracks: "Tracks", artists: "Artists" };
@@ -111,6 +111,20 @@ export function resetLibraryMirrorJobs() {
 }
 
 export const libraryMirrorActions = {
+  async downloadSpotifyMirrors(button) {
+    setBusy(button, true, "Downloading…");
+    try {
+      await downloadAttachment(
+        "/library-mirrors/download",
+        "spotify-library-mirrors.zip",
+      );
+      showToast("Spotify mirrors downloaded", "ok");
+    } catch (error) {
+      showToast(error.detail || "Could not download Spotify mirrors", "err");
+    } finally {
+      setBusy(button, false);
+    }
+  },
   analysis(button) {
     const scope = button.closest("[data-mirror-resource]");
     const mode = scope.querySelector('[data-action="mirrorMode"].active');

@@ -135,6 +135,12 @@ app and CLI starts hydrate Last.fm history. Listening Explorer and routines that
 require current Spotify collections check their local copies and run a full sync
 when the previous one is missing or six hours old.
 
+Use **Download Spotify mirrors** in the Cockpit to save the working copies
+offline. The ZIP contains followed artists, saved albums, liked tracks, and a
+manifest with each file's update time and checksum. For migration, run a Full
+sync for all three collections, then save the ZIP outside the Space. Keep the
+followed-artists file separately from your Last.fm history.
+
 ### Nightly refresh automation
 
 `.github/workflows/nightly-library-refresh.yml` uses free GitHub Actions hosted
