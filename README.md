@@ -1559,13 +1559,10 @@ Use `--refresh-cache` to discard cached catalog candidates before reviewing.
 | Secret | Purpose |
 | --- | --- |
 | `APP_PASSWORD` | Shared password for the web UI / API. |
-| `SPOTIPY_CLIENT_ID` | Spotify app client id. |
-| `SPOTIPY_CLIENT_SECRET` | Spotify app client secret. |
+| `APP5_CLIENT_ID` | Client ID for `python-spotify-manager5`, the Space's sole Spotify app. |
+| `APP5_CLIENT_SECRET` | Matching App 5 client secret. |
 | `SPOTIPY_REDIRECT_URI` | Spotify app redirect URI. Use an explicit loopback IP for local auth, e.g. `http://127.0.0.1:8080/callback`; it must match your Spotify dashboard. |
-| `SPOTIPY_CACHE_JSON` | Contents of your local `spotify_manager/auth/spotipy_token_cache.json` token file (enables headless auth). |
-| `APP5_CLIENT_ID` ... `APP8_CLIENT_ID` | Client ids for the additional Spotify apps. Each configured id requires its matching secret. |
-| `APP5_CLIENT_SECRET` ... `APP8_CLIENT_SECRET` | Client secrets for the additional Spotify apps. |
-| `APP5_SPOTIPY_CACHE_JSON` ... `APP8_SPOTIPY_CACHE_JSON` | Contents of each matching local `spotipy_token_cache_appN.json`, required for headless rotation. |
+| `APP5_SPOTIPY_CACHE_JSON` | The OAuth cache issued to App 5, which enables headless authentication. |
 | `ALBUMS_TO_ADD` | App setting (integer). |
 | `LIMIT` | App setting (integer). |
 | `THE_QUEUE_PLAYLIST` | Spotify URL or id for the 1-5 liked-track queue. |

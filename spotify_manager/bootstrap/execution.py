@@ -38,9 +38,11 @@ class ExecutionRuntime:
 
     Args:
         interactive: Whether original credential rotation may prompt on the CLI.
+        rate_limit_retries: Standard and interactive single-client throttle retries.
     """
 
     interactive: bool = False
+    rate_limit_retries: int = 0
     jobs: JobTasks = field(default_factory=JobTasks, init=False)
     genre_state_lock: asyncio.Lock = field(default_factory=asyncio.Lock, init=False)
     release_state_lock: asyncio.Lock = field(default_factory=asyncio.Lock, init=False)
@@ -88,7 +90,10 @@ class ExecutionRuntime:
                 self._clients["standard"] = await owner.__aenter__()
                 self._owner = owner
             if kind != "standard":
-                self._clients[kind] = self._owner.profile(RetryProfile(0, 0, (999,)))
+                retries = self.rate_limit_retries if kind == "interactive" else 0
+                self._clients[kind] = self._owner.profile(
+                    RetryProfile(0, 0, (999,), rate_limit_retries=retries)
+                )
             return self._clients[kind]
 
     def _require_active(self) -> None:
@@ -102,7 +107,11 @@ class ExecutionRuntime:
             settings = asyncio.create_task(asyncio.to_thread(Settings))
             configuration = await finish_blocking(settings)
         return AsyncSpotifyRuntime(
-            configuration, SpotifyRuntimeOptions(interactive=self.interactive)
+            configuration,
+            SpotifyRuntimeOptions(
+                RetryProfile(rate_limit_retries=self.rate_limit_retries),
+                interactive=self.interactive,
+            ),
         )
 
     async def fresh_client(self) -> AsyncSpotify:
@@ -114,7 +123,9 @@ class ExecutionRuntime:
         await self.client()
         self._require_active()
         assert self._owner is not None
-        return self._owner.profile(RetryProfile())
+        return self._owner.profile(
+            RetryProfile(rate_limit_retries=self.rate_limit_retries)
+        )
 
     async def __aexit__(
         self,

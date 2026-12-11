@@ -1,50 +1,45 @@
 #!/usr/bin/env bash
 # Container entry point for Hugging Face Spaces.
 #
-# Seeds the Spotify OAuth token cache from a secret (so spotipy can refresh
-# tokens headlessly, with no interactive browser login) and then starts the
-# gated web app on the port Spaces expects (7860).
+# Runs the gated Space with the existing App 5 OAuth grant as its sole credential.
 set -euo pipefail
 
-# Each Spotify app has its own refresh token and cache. Recreate configured
-# caches from Space secrets before starting the headless server.
-seed_spotify_cache() {
-  local label="$1"
-  local cache_json_var="$2"
-  local cache_path="$3"
-  local cache_json="${!cache_json_var-}"
+configure_spotify() {
+  local client_id="${APP5_CLIENT_ID:?Set the App 5 client ID in the Space secrets}"
+  local client_secret="${APP5_CLIENT_SECRET:?Set the App 5 client secret in the Space secrets}"
+  local cache_json="${APP5_SPOTIPY_CACHE_JSON:?Set the matching App 5 OAuth cache in the Space secrets}"
+  local cache_path="${APP5_SPOTIPY_CACHE_PATH:-spotify_manager/auth/spotipy_token_cache_app5.json}"
+  local credential
 
-  if [ -n "${cache_json}" ]; then
-    mkdir -p "$(dirname "${cache_path}")"
-    printf '%s' "${cache_json}" > "${cache_path}"
-    chmod 600 "${cache_path}"
-    echo "start.sh: seeded Spotify token cache for ${label}"
-  else
-    echo "start.sh: ${cache_json_var} not set; ${label} cannot be used headlessly."
-  fi
+  mkdir -p "$(dirname "${cache_path}")"
+  # mktemp opens the cache with mode 600. Publish it only after the write succeeds.
+  local temporary_cache
+  temporary_cache="$(mktemp "${cache_path}.XXXXXX")"
+  trap 'rm -f -- "${temporary_cache}"' EXIT
+  printf '%s' "${cache_json}" > "${temporary_cache}"
+  mv -f -- "${temporary_cache}" "${cache_path}"
+  trap - EXIT
+
+  # Pydantic reads credentials case-insensitively. Clear old aliases as well as
+  # the alternate sets so the web process receives exactly one client.
+  shopt -s nocasematch
+  while IFS= read -r credential; do
+    case "${credential}" in
+      SPOTIPY_CLIENT_ID|SPOTIPY_CLIENT_SECRET|SPOTIPY_CACHE_PATH|SPOTIPY_CACHE_JSON|\
+      APP[5-8]_CLIENT_ID|APP[5-8]_CLIENT_SECRET|APP[5-8]_SPOTIPY_CACHE_PATH|APP[5-8]_SPOTIPY_CACHE_JSON)
+        unset "${credential}"
+        ;;
+    esac
+  done < <(compgen -e)
+  shopt -u nocasematch
+
+  export SPOTIPY_CLIENT_ID="${client_id}"
+  export SPOTIPY_CLIENT_SECRET="${client_secret}"
+  export SPOTIPY_CACHE_PATH="${cache_path}"
+  echo "start.sh: seeded sole Spotify token cache for app5"
 }
 
-SPOTIPY_CACHE_PATH="${SPOTIPY_CACHE_PATH:-spotify_manager/auth/spotipy_token_cache.json}"
-export SPOTIPY_CACHE_PATH
-seed_spotify_cache "primary" "SPOTIPY_CACHE_JSON" "${SPOTIPY_CACHE_PATH}"
-
-for app_number in 5 6 7 8; do
-  label="app${app_number}"
-  client_id_var="APP${app_number}_CLIENT_ID"
-  client_secret_var="APP${app_number}_CLIENT_SECRET"
-  cache_json_var="APP${app_number}_SPOTIPY_CACHE_JSON"
-  cache_path_var="APP${app_number}_SPOTIPY_CACHE_PATH"
-  cache_path="spotify_manager/auth/spotipy_token_cache_${label}.json"
-  if [ -n "${!cache_path_var-}" ]; then
-    cache_path="${!cache_path_var}"
-  fi
-  printf -v "${cache_path_var}" '%s' "${cache_path}"
-  export "${cache_path_var}"
-
-  if [ -n "${!client_id_var-}" ] || [ -n "${!client_secret_var-}" ]; then
-    seed_spotify_cache "${label}" "${cache_json_var}" "${cache_path}"
-  fi
-done
+configure_spotify
 
 if [ -z "${APP_PASSWORD:-}" ]; then
   echo "start.sh: WARNING — APP_PASSWORD is not set; the password gate is DISABLED."

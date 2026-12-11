@@ -9,6 +9,7 @@ from spotify_manager.application.ports.runtime import Messages
 from spotify_manager.application.retry_attempts import CheckedAttempts
 from spotify_manager.application.retry_attempts import RetryAttempts
 from spotify_manager.infrastructure.spotify.retry import SpotifyAttemptPolicy
+from spotify_manager.infrastructure.spotify.retry import SpotifyQuotaError
 from spotify_manager.infrastructure.spotify.retry import SpotifyRateLimitError
 from spotify_manager.infrastructure.spotify.retry import SpotifyRetries
 from spotify_manager.interfaces.http.job_records import PlaylistJob
@@ -146,6 +147,8 @@ class RateLimitPolicy:
         """
         try:
             return await self.transport.failed(error)
+        except SpotifyQuotaError:
+            raise
         except SpotifyRateLimitError as rate_limit:
             await self.owner.wait_for_rate_limit(rate_limit, self.description)
             self.transport.failures = 0

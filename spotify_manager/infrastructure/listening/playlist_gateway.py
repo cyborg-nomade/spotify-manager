@@ -1,6 +1,5 @@
 """Use the modern Spotify routes for owned playlist reads and single writes."""
 
-import asyncio
 import re
 from collections.abc import AsyncIterator
 from typing import Protocol
@@ -138,9 +137,8 @@ class SpotifyPlaylistGateway:
         self, path: str, query: dict[str, QueryValue] | None = None
     ) -> SpotifyJson:
         try:
-            async with asyncio.timeout(25):
-                client = await self._owner.client()
-                return await client.get(path, query)
+            client = await self._owner.client()
+            return await client.get(path, query)
         except SpotifyException as error:
             if error.http_status in {403, 404} and path.startswith("playlists/"):
                 raise PlaylistExportConflictError(
@@ -163,8 +161,7 @@ class SpotifyPlaylistGateway:
             ) from error
         request = SpotifyRequest("POST", path, payload=payload, retry_http_status=False)
         try:
-            async with asyncio.timeout(25):
-                return await client.transport.request(request)
+            return await client.transport.request(request)
         except SpotifyException as error:
             if error.http_status == 429:
                 raise PlaylistServiceUnavailableError(

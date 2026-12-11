@@ -1,6 +1,7 @@
 """Await process-local job signals without blocking the web event loop."""
 
 import asyncio
+from contextvars import ContextVar
 from dataclasses import dataclass
 from dataclasses import field
 
@@ -63,3 +64,8 @@ class AsyncSignal:
         except TimeoutError:
             return False
         return True
+
+
+JOB_CANCELLATION: ContextVar[AsyncSignal | None] = ContextVar(
+    "spotify_manager_job_cancellation", default=None
+)

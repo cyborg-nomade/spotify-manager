@@ -84,7 +84,10 @@ The primary cache is written to
 `spotify_manager/auth/spotipy_token_cache.json`. It is ignored by Git and the
 Docker build context.
 
-### Optional credential rotation
+### Legacy local credential rotation
+
+The Hugging Face Space starts with App 5 only. This configuration describes
+direct local CLI and web launches that still accept the legacy settings.
 
 Configure `APP5_CLIENT_ID` with `APP5_CLIENT_SECRET`, then the corresponding
 pairs through `APP8_*`. Partial pairs are rejected. Run
@@ -189,9 +192,8 @@ These are read directly by startup or runtime modules rather than by
 | Variable | Default | Purpose |
 | --- | --- | --- |
 | `SPOTIPY_CACHE_PATH` | `spotify_manager/auth/spotipy_token_cache.json` | Override the primary local cache path. |
-| `APP5_SPOTIPY_CACHE_PATH` ... `APP8_SPOTIPY_CACHE_PATH` | Adjacent `*_appN.json` files | Override alternate cache paths. |
-| `SPOTIPY_CACHE_JSON` | None | Full primary cache JSON seeded by `start.sh` in the Space. |
-| `APP5_SPOTIPY_CACHE_JSON` ... `APP8_SPOTIPY_CACHE_JSON` | None | Full alternate cache JSON secrets seeded by `start.sh`. |
+| `APP5_SPOTIPY_CACHE_PATH` ... `APP8_SPOTIPY_CACHE_PATH` | Adjacent `*_appN.json` files | Override local alternate paths. The Space launcher uses the App 5 path for its sole cache. |
+| `APP5_SPOTIPY_CACHE_JSON` | None | Full App 5 OAuth cache seeded by `start.sh` in the Space. |
 | `GENRE_REVEAL_LOG_PATH` | Package files directory | Move the Genre Reveal audit log. |
 | `SPOTIFY_MANAGER_STATE_BACKEND` | `hub` | Shared state adapter: `hub` in normal operation or `local` for isolated development. |
 | `SPOTIFY_MANAGER_STATE_REPO` | `cyborg-nomade/spotify-manager-state` | Private HF dataset containing the single `state.json`. |
@@ -312,6 +314,6 @@ environment.
 | `code must be supplied` during OAuth | The redirect URI did not complete correctly; fix the loopback URI, then rerun token refresh. |
 | Missing playlist configuration | Add the command-specific variable from the playlist table and restart the process. |
 | `Wrong or missing password` | Confirm `APP_PASSWORD` is in the process environment, not only in an unloaded file. |
-| Headless token-cache error | Regenerate the matching local cache and update its `*_SPOTIPY_CACHE_JSON` Space secret. |
+| Headless token-cache error | Reauthorize App 5 locally and update the `APP5_SPOTIPY_CACHE_JSON` Space secret. |
 | Optional app configuration error | Configure both id and secret for an app, or remove both. |
 | Last.fm configuration error | Set both `LASTFM_API_KEY` and `LASTFM_USERNAME`; no shared secret is needed. |
