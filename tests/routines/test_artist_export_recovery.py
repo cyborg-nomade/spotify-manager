@@ -1,4 +1,4 @@
-"""Exercise source recovery through complete artist refreshes and publication."""
+"""Exercise source recovery through complete local artist refreshes."""
 
 import hashlib
 import json
@@ -58,7 +58,7 @@ class ArtistRefresh:
             retry: Optional recorded cooldown decision, without wall-clock waits.
 
         Returns:
-            The complete refresh summary after durable publication.
+            The complete refresh summary after updating the working copy.
         """
         return analyse_library.refresh_live_library_resource_routine(
             self.catalog,
@@ -132,7 +132,7 @@ def refresh(tmp_path: Path, mocker: MockerFixture) -> ArtistRefresh:
 
 
 @pytest.mark.parametrize("full", [False, True])
-def test_recovered_export_reaches_durable_publication(
+def test_recovered_export_updates_only_the_working_copy(
     refresh: ArtistRefresh, full: bool
 ) -> None:
     """Preserve recent retention and full unfollow removal after source recovery.
@@ -147,14 +147,15 @@ def test_recovered_export_reaches_durable_publication(
     expected = {"new"} if full else {"old", "new"}
     assert set(ids(refresh.paths.artists_total)) == expected
     assert summary.resources[0].source == "live_verified_fallback"
-    assert refresh.service.snapshot().revision != before
+    assert refresh.service.snapshot().revision == before
     status = refresh.service.statuses()[2]
-    assert status.name == "artists" and status.exists and status.local_current
+    assert status.name == "artists" and status.exists
+    assert status.local_current is False
     assert refresh.paths.your_library.read_text().startswith("version https://git-lfs")
 
 
 @pytest.mark.parametrize("full", [False, True])
-def test_artist_refresh_waits_through_repeated_rate_limits_before_publication(
+def test_artist_refresh_waits_through_repeated_rate_limits_before_writing(
     refresh: ArtistRefresh, full: bool
 ) -> None:
     """Finish the same recent/full refresh after several follow-status cooldowns.
@@ -171,7 +172,7 @@ def test_artist_refresh_waits_through_repeated_rate_limits_before_publication(
     expected = {"new"} if full else {"old", "new"}
     assert set(ids(refresh.paths.artists_total)) == expected
     assert summary.resources[0].current == len(expected)
-    assert refresh.service.snapshot().revision != revision
+    assert refresh.service.snapshot().revision == revision
     cooldowns = []
     for notice in notices:
         if notice.http_status == 429:
@@ -200,7 +201,7 @@ def test_cancelled_artist_cooldown_preserves_mirror_and_resumes_checkpoint(
     refresh.cached.unlink()
     refresh.run()
     assert set(ids(refresh.paths.artists_total)) == {"old", "new"}
-    assert refresh.service.snapshot().revision != revision
+    assert refresh.service.snapshot().revision == revision
 
 
 def test_failed_source_recovery_preserves_last_durable_artist_mirror(
@@ -237,7 +238,7 @@ def test_prepared_candidates_resume_without_rereading_the_export(
     summary = refresh.run()
     assert set(ids(refresh.paths.artists_total)) == {"old", "new"}
     assert summary.resources[0].current == 2
-    assert refresh.service.snapshot().revision != revision
+    assert refresh.service.snapshot().revision == revision
 
 
 def test_incomplete_follow_response_cannot_publish_a_partial_mirror(

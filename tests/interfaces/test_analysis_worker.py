@@ -286,6 +286,10 @@ async def test_dispatch_uses_exact_routine_and_owned_callbacks(
     worker.spotify = cast(Spotify, object())
     worker.full_rebuild = True
     probe = RoutineProbe()
+    if mode == "mirrors":
+        paths = analysis.DEFAULT_LIVE_MIRROR_PATHS
+        paths.albums_total.write_text("[]")
+        paths.liked_tracks_total.write_text("[]")
     monkeypatch.setattr(analysis, routine, probe)
     assert (await worker.execute()) == _summary()
     assert probe.options["echo"] is worker
