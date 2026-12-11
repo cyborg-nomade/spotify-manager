@@ -1,6 +1,7 @@
 """Explicit synchronous boundaries used by followed-artist review."""
 
 from dataclasses import dataclass
+from dataclasses import field
 from typing import Protocol
 
 from spotify_manager.application.artist_review_catalog import ArtistCatalog
@@ -173,8 +174,20 @@ class ReviewCatalog:
         )
 
 
+@dataclass
+class LikedArtistCredits:
+    """Keep live saved-track artist IDs and names for conservative matching."""
+
+    ids: set[str] = field(default_factory=set)
+    names: set[str] = field(default_factory=set)
+
+
 class ReviewSpotify(Protocol):
     """Bind original retried Spotify reads and ordered writes."""
+
+    async def liked_credits(self) -> LikedArtistCredits:
+        """Return verified credits from the complete live liked-track library."""
+        ...
 
     def pages(self, identity: str) -> MembershipPages:
         """Complete fresh primary-credit membership for one queue.

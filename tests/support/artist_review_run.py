@@ -504,6 +504,13 @@ class ReviewObservations:
             "next": None,
         }
 
+    async def current_user_saved_tracks(
+        self, limit: int = 20, offset: int = 0, market: str | None = None
+    ) -> dict[str, object]:
+        """Record the new live verification boundary with no protecting credits."""
+        self.record("get:liked-tracks", limit, offset)
+        return {"items": [], "offset": offset, "total": 0, "next": None}
+
     async def _post(self, path: str, payload: dict[str, list[str]]) -> object:
         playlist = path.split("/")[1]
         self.record(f"post:{playlist}", path, payload)

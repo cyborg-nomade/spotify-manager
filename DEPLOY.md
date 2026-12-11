@@ -152,7 +152,10 @@ Monday-Saturday at 00:17 Europe/Berlin and a Full run Sunday at 00:37.
 Earlier probes compensate for GitHub delays and exit unless they arrive within
 22:00-05:00 Berlin. The client uses the same timezone for its hard 05:00 deadline.
 The schedule starts one Last.fm history job in the selected Recent or Full mode.
-Spotify mirror syncs and routine updates use Space-local working files.
+Spotify mirror syncs and routine updates use Space-local working files. Explorer
+and routines that need current collections rebuild missing or expired working
+copies on demand. A completed full sync is reused for six hours and a fresh
+container checks Spotify as soon as a reader needs the files.
 
 The odd start minute avoids GitHub's busiest scheduling boundary. The workflow
 reconnects to an existing matching job after overlap, retries Space wake-up and
@@ -164,8 +167,9 @@ Last.fm history without starting a refresh.
 Manual Spotify mirror syncs wait for reported rate-limit cooldowns and retry
 automatically. If Spotify omits a usable deadline, retries back off from one to
 15 minutes. A waiting job stays cancellable and the browser can reconnect
-after a reload. Analysis checkpoints and updated mirror copies are local to
-the container. A Space rebuild can reset them to the last shared snapshots.
+after a reload. Analysis checkpoints and mirror copies are local to the container.
+Space startup restores published Last.fm history. The first Spotify collection
+reader rebuilds the working files after a container replacement.
 
 ## Deploying an update
 

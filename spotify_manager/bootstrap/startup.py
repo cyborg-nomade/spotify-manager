@@ -2,11 +2,7 @@
 
 
 def hydrate_library_data() -> None:
-    """Hydrate durable artifacts at the original API lifespan boundary.
+    """Hydrate published Last.fm history while retaining Spotify working copies."""
+    from spotify_manager.bootstrap.library_data import hydrate_runtime_scrobbles
 
-    Runtime retains the original authority, retry and publication behavior.
-    No client is acquired by constructing or importing an application use case.
-    """
-    from spotify_manager.core.library_data.runtime import hydrate_runtime_library_data
-
-    hydrate_runtime_library_data()
+    hydrate_runtime_scrobbles()

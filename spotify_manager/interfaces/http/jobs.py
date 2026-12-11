@@ -2081,7 +2081,6 @@ async def _lifespan(_app: FastAPI) -> AsyncIterator[None]:
     """Hydrate durable data once whenever an API process starts."""
     await _hydrate_library_data()
     _app.state.listening = listening_explorer_runtime()
-    _app.state.listening_library = listening_library_runtime()
     _app.state.listening_tags = listening_tag_enrichment()
     gate = MusicBrainzRequestGate()
     _app.state.listening_origins = listening_origin_enrichment(gate)
@@ -2090,13 +2089,17 @@ async def _lifespan(_app: FastAPI) -> AsyncIterator[None]:
         await _app.state.listening_origins.restore()
         async with ExecutionRuntime(rate_limit_retries=3) as runtime:
             _app.state.execution = runtime
+            _app.state.listening_library = listening_library_runtime(runtime)
             _app.state.listening_album_tracklists = listening_album_tracklists(runtime)
             _app.state.listening_exports = PlaylistExportRuntime(
                 listening_playlist_gateway(runtime),
                 runtime.jobs,
                 listening_export_playlists(),
             )
-            yield
+            try:
+                yield
+            finally:
+                await _app.state.listening_library.close()
     finally:
         await _close_listening_resources(_app)
 
@@ -2119,10 +2122,7 @@ async def _close_remaining_listening_resources(app: FastAPI) -> None:
     try:
         await app.state.listening_tags.close()
     finally:
-        try:
-            await app.state.listening_library.close()
-        finally:
-            await app.state.listening.close()
+        await app.state.listening.close()
 
 
 def _artist_not_found(request: Request, exc: ArtistNotFoundError) -> JSONResponse:

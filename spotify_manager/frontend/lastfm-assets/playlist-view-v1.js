@@ -192,7 +192,7 @@ export class PlaylistPreview {
       $("playlist-view").value = current.options.view;
       $("playlist-message").textContent =
         error.status === 409
-          ? "A publication version expired. Check publication to continue."
+          ? "A source version expired. Check collections to continue."
           : "This playlist page could not be loaded. The previous results are still visible. Try again.";
     } finally {
       if (this.pageController === controller) {
@@ -223,7 +223,7 @@ export class PlaylistPreview {
       if (!signal.aborted && error.status !== 401)
         $("playlist-message").textContent =
           error.status === 409
-            ? "A publication version expired. Check publication before exporting."
+            ? "A source version expired. Check collections before exporting."
             : "The playlist CSV could not be downloaded. Try again.";
     } finally {
       if (!signal.aborted) {

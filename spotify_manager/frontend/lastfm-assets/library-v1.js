@@ -233,7 +233,7 @@ export function render(data, kind, context) {
     ? Math.max(0, Math.floor((Date.now() - published) / 86400000))
     : null;
   $("library-source").textContent =
-    `${collections[kind]} · ${source.state} · ${number(source.entries)} collection identities · published ${validDate ? published.toLocaleString() : "unknown"}${age !== null ? ` (${age} days ago)` : ""}. ${source.message} Source: ${source.source || "unavailable"}.`;
+    `${collections[kind]} · ${source.state} · ${number(source.entries)} collection identities · updated ${validDate ? published.toLocaleString() : "unknown"}${age !== null ? ` (${age} days ago)` : ""}. ${source.message} Source: ${source.source || "unavailable"}.`;
   $("library-page").textContent =
     `Page ${data.page} · ${number(data.total)} results`;
   charts.library(data, context);
@@ -299,7 +299,7 @@ export function notes(data, options) {
     ["Library snapshot", data.library_snapshot],
     ["Publication revision", data.revision],
     ["Collection", collections[options.kind]],
-    ["Collection published", data.source.published_at || "Unknown"],
+    ["Collection updated", data.source.published_at || "Unknown"],
     ["Collection source SHA-256", data.source.sha256 || "Unavailable"],
     ["Collection provenance", data.source.source || "Unavailable"],
     ["Collection availability", data.source.state],
@@ -316,7 +316,7 @@ export function notes(data, options) {
     ],
     [
       "Meaning",
-      "Current published collection compared with selected history; exact names are candidate evidence, unmatched is unresolved, and membership is not historical.",
+      "Current Spotify collection compared with selected history. Exact names suggest matches, and unmatched entries remain unresolved. Membership reflects the working copy's date.",
     ],
   ];
 }

@@ -65,7 +65,7 @@ export class LibraryReview {
     $("library-review-history").textContent =
       `Recorded as ${recorded.name}${recorded.artist ? ` · ${recorded.artist}` : ""}`;
     $("library-review-source").textContent = publishedAt
-      ? `Spotify collection published ${recordedTime(Date.parse(publishedAt), scope.timezone)}.`
+      ? `Spotify collection updated ${recordedTime(Date.parse(publishedAt), scope.timezone)}.`
       : "";
     $("library-review-unsaved").hidden = !scope.revisit;
     if (scope.revisit) {
@@ -141,7 +141,7 @@ export class LibraryReview {
       data.history.key !== scope.key
     )
       throw new Error(
-        "The review source changed. Check publications and try again.",
+        "The review source changed. Check collections and try again.",
       );
     return data;
   }
@@ -155,7 +155,7 @@ export class LibraryReview {
     scope.reading = true;
     const signal = scope.controller.signal;
     this.setReading(true);
-    $("library-review-status").textContent = "Reading this publication…";
+    $("library-review-status").textContent = "Reading this collection…";
     try {
       const data = await this.readCandidates(scope, search, page, signal);
       if (!this.isCurrent(scope, signal)) return;
@@ -184,7 +184,7 @@ export class LibraryReview {
       $("library-review-table").replaceChildren();
       this.setReading(false);
       progress.textContent =
-        "A publication version expired. Close this review and check publications.";
+        "A source version expired. Close this review and check collections.";
       return;
     }
     const message = error.message || fallback;
@@ -203,7 +203,7 @@ export class LibraryReview {
       if (result.items.some((candidate) => candidate.entry.uri === uri))
         return true;
       throw new Error(
-        "This candidate is unavailable in the pinned publication.",
+        "This candidate is unavailable in the selected collection version.",
       );
     } catch (error) {
       if (this.isCurrent(scope, signal) && error.status !== 401)

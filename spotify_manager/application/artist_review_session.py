@@ -54,6 +54,7 @@ class ReviewSession:
     counts: ReviewCounts = field(default_factory=ReviewCounts)
     playlist_cache: dict[str, PlaylistMembership] = field(default_factory=dict)
     summary_total: int = 0
+    live_liked_artists: set[str] = field(default_factory=set)
 
     async def membership(self, playlist_id: str) -> PlaylistMembership:
         """Retain the original lazy once-per-invocation membership read.

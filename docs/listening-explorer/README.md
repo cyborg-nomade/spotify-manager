@@ -79,8 +79,8 @@ Each artist's album options are ordered by distinct listening days in **Then**.
 One exact saved-album match or a current Library Bridge confirmation links an
 album to Spotify. Use **Match saved edition** beside the chosen album in the
 shortlist to confirm an alternate release. If it is missing from your saved
-albums, save it in Spotify, use **Sync** for Saved albums in the cockpit, then
-choose **Find artists** in Rediscover to reload the publication. Select up to
+albums, save it in Spotify, use **Full** sync for Saved albums in the cockpit,
+then choose **Find artists** in Rediscover to reload the working collection. Select up to
 ten artists with one album each and use
 **Preview album tracks** to read the selected editions from Spotify. The
 app requests only those Spotify album IDs. Each complete tracklist retains its
@@ -335,9 +335,10 @@ Space before merge.
 
 ## Library Bridge release
 
-The [approved release](LIBRARY_BRIDGE_RELEASE.md) compares the selected
-listening history with published saved albums, liked tracks and followed
-artists. Collection publication dates are independent of listening dates.
+Library Bridge compares the selected listening history with the Space's working
+copies of saved albums, liked tracks and followed artists. A missing copy or a
+full sync older than six hours triggers a local rebuild. Collection update dates
+are independent of listening dates.
 Coverage distinguishes exact normalized name candidates, unresolved names,
 multiple Spotify candidates and unavailable sources. Unmatched names never
 establish absence, and name matches never establish verified cross-service
@@ -350,16 +351,16 @@ both publication identities, collection date, evidence settings and page scope.
 Library Bridge uses protected read-only status, comparison and candidate routes
 under `/lastfm/analytics/library`. The comparison and candidate requests pin
 `library_snapshot` alongside the history `snapshot`. Collection failures
-preserve historical views. **Check publications** retries independently.
+preserve historical views. **Check collections** retries independently.
 
 On an ambiguous or unmatched row, **Review match** opens exact-name candidates
-from the published collection. Search by title, artist credit or Spotify URI
-to find an alternate listing. Candidate rows keep the published title and
+from the working collection. Search by title, artist credit or Spotify URI
+to find an alternate listing. Candidate rows keep the Spotify title and
 edition wording, artist credit and a Spotify link.
 
-Confirmation rechecks the candidate in the pinned publications, then records
-the chosen URI, both publication versions and the review time in the current
-browser. A changed publication marks the review expired.
+Confirmation rechecks the candidate in the pinned sources, then records the
+chosen URI, both source versions and the review time in the current browser.
+A change to either source version marks the review expired.
 The current-page CSV includes confirmed URIs and timestamps for the pinned
 versions. Reviews can be removed from the picker.
 
@@ -369,7 +370,7 @@ immutable multi-artifact acquisition. Cockpit links are a planned follow-up.
 ## Playlist preview
 
 **Playlist preview** uses the active dates, timezone, artist and rhythm filters
-with the published liked-track mirror. The proposal keeps one row per valid
+with the working liked-track mirror. The proposal keeps one row per valid
 Spotify track URI, in order of its first selected play. The original source
 row breaks ties between plays at the same timestamp.
 
@@ -402,8 +403,8 @@ this shortcut. If the selection has more than 10,000 proposed tracks, shorten
 the date range in Playlist preview before exporting. Both existing destinations
 use the cockpit's configured Spotify playlists and require ownership by the
 signed-in account. The review shows the exact ordered additions and whether
-the destination is public. A new review uses the same published
-history and collection versions. Rediscovery also reads the selected editions'
+the destination is public. A new review uses the same pinned history and
+working collection versions. Rediscovery also reads the selected editions'
 complete tracklists from Spotify for the final review.
 
 **Confirm Spotify export** starts a background job. It appends tracks to the end

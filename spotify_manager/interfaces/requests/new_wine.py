@@ -10,6 +10,7 @@ from spotify_manager.application.ports.listening import RetryCall
 from spotify_manager.application.ports.runtime import Messages
 from spotify_manager.application.ports.runtime import ReviewProgress
 from spotify_manager.core.state import StateService
+from spotify_manager.infrastructure.async_signal import AsyncSignal
 from spotify_manager.infrastructure.output import STANDARD_OUTPUT
 
 
@@ -48,6 +49,7 @@ class NewWineStorage:
         albums_path: Saved-album mirror.
         liked_tracks_path: Liked-track mirror.
         removed_albums_log_path: Removed-album recovery log.
+        mirror_cancel: Optional cancellation signal while syncing the cellar inventory.
     """
 
     state_path: Path = FILES_DIR / "new_wine_flush_state.json"
@@ -56,3 +58,4 @@ class NewWineStorage:
     albums_path: Path = FILES_DIR / "albums_total_new.json"
     liked_tracks_path: Path = FILES_DIR / "liked_tracks_total.json"
     removed_albums_log_path: Path = FILES_DIR / "removed_albums_log.jsonl"
+    mirror_cancel: AsyncSignal | None = None

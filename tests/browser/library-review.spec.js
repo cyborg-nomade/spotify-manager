@@ -107,7 +107,7 @@ test("a confirmed choice survives reload and expires when the publication change
   await table
     .getByRole("button", { name: "Review match for Record 2" })
     .click();
-  await expect(editor).toContainText("A publication version expired");
+  await expect(editor).toContainText("A source version expired");
   await expect(
     editor.getByRole("button", { name: /Confirm match for/ }),
   ).toHaveCount(0);
@@ -190,7 +190,7 @@ test("a candidate that expires between browse and confirmation stays unresolved"
     .getByRole("button", { name: "Confirm match for Record 2" })
     .first()
     .click();
-  await expect(editor).toContainText("A publication version expired");
+  await expect(editor).toContainText("A source version expired");
   await editor.getByRole("button", { name: "Close match review" }).click();
   await expect(
     table.getByRole("link", { name: "Confirmed match" }),

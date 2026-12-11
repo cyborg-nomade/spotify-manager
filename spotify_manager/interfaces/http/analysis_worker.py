@@ -8,6 +8,7 @@ from typing import Protocol
 
 from spotify_manager.application.ports.runtime import Messages
 from spotify_manager.application.ports.spotify_client import SpotifyClient as Spotify
+from spotify_manager.infrastructure.mirror_refresh_slot import MirrorRefreshSlot
 from spotify_manager.interfaces.http.job_records import AnalysisJob
 from spotify_manager.interfaces.operations import analyse_library as analysis
 
@@ -217,26 +218,42 @@ class AnalysisWorker:
         )
 
     async def _refresh_mirrors(self, spotify: Spotify) -> analysis.LibrarySyncSummary:
-        return await analysis.refresh_live_library_mirrors_routine(
-            spotify,
-            echo=self,
-            progress_callback=self,
-            retry_wait=self,
-            cancel_check=self.job.cancel_event,
-            full_rebuild=self.full_rebuild,
-        )
+        albums = self._mirror_slot("albums")
+        tracks = self._mirror_slot("tracks")
+        async with albums, tracks:
+            result = await analysis.refresh_live_library_mirrors_routine(
+                spotify,
+                echo=self,
+                progress_callback=self,
+                retry_wait=self,
+                cancel_check=self.job.cancel_event,
+                full_rebuild=self.full_rebuild,
+            )
+            if self.full_rebuild:
+                albums.record_full_refresh()
+                tracks.record_full_refresh()
+            return result
 
     async def _refresh_resource(
         self, spotify: Spotify, resource: analysis.ResourceName
     ) -> analysis.LibrarySyncSummary:
-        return await analysis.refresh_live_library_resource_routine(
-            spotify,
-            resource,
-            echo=self,
-            progress_callback=self,
-            retry_wait=self,
-            cancel_check=self.job.cancel_event,
-            full_rebuild=self.full_rebuild,
+        async with self._mirror_slot(resource) as slot:
+            result = await analysis.refresh_live_library_resource_routine(
+                spotify,
+                resource,
+                echo=self,
+                progress_callback=self,
+                retry_wait=self,
+                cancel_check=self.job.cancel_event,
+                full_rebuild=self.full_rebuild,
+            )
+            if self.full_rebuild:
+                slot.record_full_refresh()
+            return result
+
+    def _mirror_slot(self, resource: analysis.ResourceName) -> MirrorRefreshSlot:
+        return MirrorRefreshSlot.for_resource(
+            analysis.DEFAULT_LIVE_MIRROR_PATHS, resource, self.job.cancel_event
         )
 
     def cancelled(self, error: analysis.LibraryAnalysisCancelledError) -> None:

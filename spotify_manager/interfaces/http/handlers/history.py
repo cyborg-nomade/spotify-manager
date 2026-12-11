@@ -3,7 +3,7 @@
 from fastapi import HTTPException
 
 from spotify_manager.core.library_data import LibraryDataError
-from spotify_manager.core.library_data.service import ArtifactStatus
+from spotify_manager.core.library_data.models import SCROBBLES_ARTIFACT
 from spotify_manager.interfaces.http import jobs
 from spotify_manager.interfaces.http.models.common import LibraryMirrorFilesStatus
 from spotify_manager.interfaces.http.models.common import ServerFileStatus
@@ -39,18 +39,19 @@ async def cmd_update_scrobble_history(
 
 
 def library_mirror_files_status() -> LibraryMirrorFilesStatus:
-    """Return durable update metadata for all canonical data files.
+    """Return working Spotify dates and the published Last.fm date.
 
     Returns:
         Original feature response with unchanged fields and validation.
     """
-    try:
-        statuses = jobs.get_library_data_service().statuses()
-    except LibraryDataError:
-        return _local_files_status()
-    if not any(item.exists for item in statuses):
-        return _local_files_status()
-    return _durable_files_status(statuses)
+    local = _local_files_status()
+    history = _published_history_status()
+    if history is None:
+        return local
+    for index, file in enumerate(local.files):
+        if file.filename == history.filename:
+            local.files[index] = history
+    return local
 
 
 def cmd_active_scrobble_history_jobs() -> list[BlastJobResult]:
@@ -99,14 +100,14 @@ def _local_files_status() -> LibraryMirrorFilesStatus:
     return LibraryMirrorFilesStatus(files=files)
 
 
-def _durable_files_status(
-    statuses: tuple[ArtifactStatus, ...],
-) -> LibraryMirrorFilesStatus:
-    files = []
+def _published_history_status() -> ServerFileStatus | None:
+    try:
+        statuses = jobs.get_library_data_service().statuses()
+    except LibraryDataError:
+        return None
     for item in statuses:
-        files.append(
-            ServerFileStatus(
-                filename=item.filename, exists=item.exists, updated_at=item.updated_at
+        if item.name == SCROBBLES_ARTIFACT and item.exists:
+            return ServerFileStatus(
+                filename=item.filename, exists=True, updated_at=item.updated_at
             )
-        )
-    return LibraryMirrorFilesStatus(files=files)
+    return None

@@ -1010,6 +1010,11 @@
           "Planned automatic unfollow: A (no_ranked_tracks)"
         ],
         [
+          "get:liked-tracks",
+          50,
+          0
+        ],
+        [
           "delete:me/library",
           "me/library",
           null,
@@ -1278,6 +1283,11 @@
           "Planned automatic unfollow: A (no_ranked_tracks)"
         ],
         [
+          "get:liked-tracks",
+          50,
+          0
+        ],
+        [
           "delete:me/library",
           "me/library",
           null,
@@ -11491,6 +11501,11 @@
           "Planned automatic unfollow: ARTIST-39 (no_ranked_tracks)"
         ],
         [
+          "get:liked-tracks",
+          50,
+          0
+        ],
+        [
           "delete:me/library",
           "me/library",
           null,
@@ -21506,6 +21521,11 @@
         [
           "echo",
           "Planned automatic unfollow: ARTIST-40 (no_ranked_tracks)"
+        ],
+        [
+          "get:liked-tracks",
+          50,
+          0
         ],
         [
           "delete:me/library",
@@ -32563,6 +32583,11 @@
           "Planned automatic unfollow: ARTIST-39 (no_ranked_tracks)"
         ],
         [
+          "get:liked-tracks",
+          50,
+          0
+        ],
+        [
           "delete:me/library",
           "me/library",
           null,
@@ -42578,6 +42603,11 @@
         [
           "echo",
           "Planned automatic unfollow: ARTIST-40 (no_ranked_tracks)"
+        ],
+        [
+          "get:liked-tracks",
+          50,
+          0
         ],
         [
           "delete:me/library",
@@ -55815,6 +55845,11 @@
               "pending_queue_moves": 0
             }
           ]
+        ],
+        [
+          "get:liked-tracks",
+          50,
+          0
         ],
         [
           "delete:me/library",
@@ -56020,6 +56055,11 @@
               "pending_queue_moves": 0
             }
           ]
+        ],
+        [
+          "get:liked-tracks",
+          50,
+          0
         ],
         [
           "delete:me/library",
@@ -73146,6 +73186,11 @@
           "Planned automatic unfollow: A (no_ranked_tracks)"
         ],
         [
+          "get:liked-tracks",
+          50,
+          0
+        ],
+        [
           "delete:me/library",
           "me/library",
           null,
@@ -73318,6 +73363,11 @@
           "Planned automatic unfollow: A (no_ranked_tracks)"
         ],
         [
+          "get:liked-tracks",
+          50,
+          0
+        ],
+        [
           "delete:me/library",
           "me/library",
           null,
@@ -73361,6 +73411,11 @@
               "pending_queue_moves": 0
             }
           ]
+        ],
+        [
+          "get:liked-tracks",
+          50,
+          0
         ],
         [
           "delete:me/library",
@@ -73616,6 +73671,11 @@
           "Planned automatic unfollow: A (no_ranked_tracks)"
         ],
         [
+          "get:liked-tracks",
+          50,
+          0
+        ],
+        [
           "delete:me/library",
           "me/library",
           null,
@@ -73788,6 +73848,11 @@
           "Planned automatic unfollow: A (no_ranked_tracks)"
         ],
         [
+          "get:liked-tracks",
+          50,
+          0
+        ],
+        [
           "delete:me/library",
           "me/library",
           null,
@@ -73831,6 +73896,11 @@
               "pending_queue_moves": 0
             }
           ]
+        ],
+        [
+          "get:liked-tracks",
+          50,
+          0
         ],
         [
           "delete:me/library",
@@ -75789,6 +75859,11 @@
           "Planned automatic unfollow: A (no_ranked_tracks)"
         ],
         [
+          "get:liked-tracks",
+          50,
+          0
+        ],
+        [
           "delete:me/library",
           "me/library",
           null,
@@ -75966,6 +76041,11 @@
           "Planned automatic unfollow: A (no_ranked_tracks)"
         ],
         [
+          "get:liked-tracks",
+          50,
+          0
+        ],
+        [
           "delete:me/library",
           "me/library",
           null,
@@ -76014,6 +76094,11 @@
               "pending_queue_moves": 0
             }
           ]
+        ],
+        [
+          "get:liked-tracks",
+          50,
+          0
         ],
         [
           "delete:me/library",
@@ -76269,6 +76354,11 @@
           "Planned automatic unfollow: A (no_ranked_tracks)"
         ],
         [
+          "get:liked-tracks",
+          50,
+          0
+        ],
+        [
           "delete:me/library",
           "me/library",
           null,
@@ -76445,6 +76535,11 @@
         [
           "echo",
           "Planned automatic unfollow: A (no_ranked_tracks)"
+        ],
+        [
+          "get:liked-tracks",
+          50,
+          0
         ],
         [
           "delete:me/library",
@@ -83301,6 +83396,11 @@
           "Planned automatic unfollow: A (no_primary_top_track)"
         ],
         [
+          "get:liked-tracks",
+          50,
+          0
+        ],
+        [
           "delete:me/library",
           "me/library",
           null,
@@ -83637,6 +83737,11 @@
         [
           "echo",
           "Planned automatic unfollow: A (no_primary_top_track)"
+        ],
+        [
+          "get:liked-tracks",
+          50,
+          0
         ],
         [
           "delete:me/library",

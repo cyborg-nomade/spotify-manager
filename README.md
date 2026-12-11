@@ -114,12 +114,11 @@ collapsible objects; Advanced JSON remains available for deliberate repairs.
 
 ## Shared library-data commands
 
-The three canonical Spotify mirrors and canonical Last.fm history are stored as
-gzip-compressed, checksummed artifacts in the private dataset
-`cyborg-nomade/spotify-manager-data`. The CLI, local web app, and deployed Space
-can hydrate those working JSON paths. Last.fm refreshes publish scrobble history
-and its manifest entry in a revision-guarded Hub commit. Spotify mirror refreshes
-and routine updates write working copies in the process's filesystem.
+Last.fm history is stored as a gzip-compressed, checksummed artifact in the private
+dataset `cyborg-nomade/spotify-manager-data`. Refreshes publish scrobble history and
+its manifest entry in a revision-guarded Hub commit. Spotify syncs and routine
+updates write local working copies. The dataset retains earlier Spotify snapshots
+for explicit reads and recovery.
 
 ```console
 just library-data-status
@@ -131,7 +130,10 @@ just library-data-push --artifact scrobbles --yes
 `library-data-status` compares local checksums with the durable manifest. Pull
 retains a local fallback when an artifact has not been seeded. Push is intended
 for initial Last.fm seeding and deliberate recovery. Existing Spotify snapshots
-are available to read and hydrate, with their publication dates fixed.
+are available to read and hydrate, with their publication dates fixed. Ordinary
+app and CLI starts hydrate Last.fm history. Listening Explorer and routines that
+require current Spotify collections check their local copies and run a full sync
+when the previous one is missing or six hours old.
 
 ### Nightly refresh automation
 
@@ -1525,7 +1527,10 @@ just recover-removed-albums --dry-run --limit 25
 
 Reviews `artists_total.json`, unfollows eligible zero-liked artists, and places
 a selected track in the configured queue tier without moving artists that
-should remain in an existing tier. The workflow is logged and resumable.
+should remain in an existing tier. Before sending a new or pending unfollow,
+the routine scans Spotify's saved tracks for current artist credits. If the scan
+cannot verify the whole list, the unfollow stays pending. The workflow is logged
+and resumable.
 
 ```console
 uv run spotify-manager review-artists --limit 25

@@ -182,6 +182,14 @@ def hydrate_runtime_library_data(
         return _fallback_statuses()
 
 
+def hydrate_runtime_scrobbles() -> None:
+    """Load published history on startup while keeping Spotify working files local."""
+    try:
+        get_library_data_service().hydrate(SCROBBLES_ARTIFACT)
+    except LibraryDataError:
+        _logger.warning("Could not hydrate durable Last.fm history.", exc_info=True)
+
+
 def _fallback_statuses() -> tuple[ArtifactStatus, ...]:
     statuses = []
     for name in ALL_ARTIFACTS:

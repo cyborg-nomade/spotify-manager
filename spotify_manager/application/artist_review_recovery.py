@@ -2,9 +2,11 @@
 
 from dataclasses import dataclass
 
+from spotify_manager.application.artist_review_effects import LikedArtistCredits
 from spotify_manager.application.artist_review_membership import MembershipAccess
 from spotify_manager.application.artist_review_session import ReviewSession
 from spotify_manager.domain.artist_review_selection import log_int as _log_int
+from spotify_manager.domain.artist_review_selection import normalize_name
 from spotify_manager.domain.artist_review_values import ArtistReviewError
 from spotify_manager.domain.artist_review_values import PlaylistMembership
 from spotify_manager.models.your_library import YourLibraryArtist
@@ -49,10 +51,40 @@ async def flush_unfollows(session: ReviewSession) -> None:
             absent.append(identity)
     for identity in absent:
         await _reconcile_unfollow(session, identity)
-    while pending:
-        batch_ids = pending[:40]
-        await _unfollow_batch(session, [current[identity] for identity in batch_ids])
-        pending = pending[40:]
+    if pending:
+        await _unfollow_verified(session, [current[identity] for identity in pending])
+
+
+async def _unfollow_verified(
+    session: ReviewSession, pending: list[YourLibraryArtist]
+) -> None:
+    live_credits = await session.spotify.liked_credits()
+    allowed = []
+    for artist in pending:
+        if _has_live_like(artist, live_credits):
+            await _keep_liked_artist(session, artist)
+        else:
+            allowed.append(artist)
+    for start in range(0, len(allowed), 40):
+        await _unfollow_batch(session, allowed[start : start + 40])
+
+
+def _has_live_like(artist: YourLibraryArtist, live_credits: LikedArtistCredits) -> bool:
+    return (
+        artist.spotify_id in live_credits.ids
+        or normalize_name(artist.name) in live_credits.names
+    )
+
+
+async def _keep_liked_artist(session: ReviewSession, artist: YourLibraryArtist) -> None:
+    identity = artist.spotify_id
+    await session.audit(
+        "unfollow_cancelled_live_like", artist_id=identity, artist=artist.name
+    )
+    session.state.pending_unfollows.pop(identity)
+    await session.state.persist()
+    session.live_liked_artists.add(identity)
+    session.interaction.output.echo(f"Kept: {artist.name} has a live liked track")
 
 
 async def _reconcile_unfollow(session: ReviewSession, identity: str) -> None:

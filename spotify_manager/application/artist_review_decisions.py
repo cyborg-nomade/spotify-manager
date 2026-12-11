@@ -43,6 +43,9 @@ async def review_artist(session: ReviewSession, artist: YourLibraryArtist) -> bo
 
 
 async def _zero_liked(session: ReviewSession, artist: YourLibraryArtist) -> None:
+    if artist.spotify_id in session.live_liked_artists:
+        await session.skip(artist, 0)
+        return
     tracks = (await session.catalog.tracks(artist))[:5]
     primary = any(track.primary_artist_id == artist.spotify_id for track in tracks)
     if tracks and primary:

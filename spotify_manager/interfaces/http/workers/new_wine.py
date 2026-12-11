@@ -15,6 +15,7 @@ from spotify_manager.application.job_lifecycle import await_submission
 from spotify_manager.application.new_wine import NewWineOptions
 from spotify_manager.application.ports.cellar_review import TransferChoice
 from spotify_manager.application.ports.spotify_client import SpotifyClient as Spotify
+from spotify_manager.domain.library_analysis_values import LibraryAnalysisCancelledError
 from spotify_manager.infrastructure.spotify.events import SpotifyEvents
 from spotify_manager.infrastructure.spotify.retry import SpotifyRetries
 from spotify_manager.interfaces.http.job_records import PlaylistJob as _BlastJob
@@ -66,7 +67,7 @@ class NewWineWorker:
         self._start()
         try:
             summary = await self._execute()
-        except _NewWineJobCancelledError:
+        except _NewWineJobCancelledError, LibraryAnalysisCancelledError:
             self._cancelled()
         except review_album_limits.SpotifyRateLimitError as exc:
             self._rate_limited(exc)
@@ -269,7 +270,7 @@ class NewWineWorker:
                 retry=self,
                 transfer=self,
             ),
-            storage=NewWineStorage(),
+            storage=NewWineStorage(mirror_cancel=self.job.cancel_event),
         )
         return summary
 

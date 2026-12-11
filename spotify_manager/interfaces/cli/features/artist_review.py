@@ -19,6 +19,7 @@ from spotify_manager.interfaces.operations import (
     review_album_limits as review_album_limits,
 )
 from spotify_manager.interfaces.operations import review_artists as artist_review
+from spotify_manager.interfaces.operations.fresh_mirrors import ensure_fresh_mirrors
 
 
 @dataclass(kw_only=True)
@@ -153,8 +154,10 @@ class ArtistReviewCLI:
                 self._review_artists_task_id = self._review_artists_progress.add_task(
                     "Reviewing artists", total=None
                 )
+                client = await self.runtime.review_client()
+                await ensure_fresh_mirrors(client, ("artists", "tracks"))
                 summary = await artist_review.review_artists(
-                    (await self.runtime.review_client()),
+                    client,
                     playlists,
                     track_choice_reader=ReviewArtistsInteraction(self),
                     release_choice_reader=ReviewArtistsInteraction(self),
