@@ -367,10 +367,7 @@ def _arguments(argv: list[str] | None) -> argparse.Namespace:
     parser.add_argument(
         "--full-rebuild",
         action="store_true",
-        help=(
-            "Rebuild Last.fm history and Spotify mirrors "
-            "instead of merging recent changes."
-        ),
+        help="Rebuild Last.fm history instead of merging recent changes.",
     )
     parser.add_argument(
         "--scheduled",

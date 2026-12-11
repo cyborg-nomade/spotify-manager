@@ -245,15 +245,19 @@ def test_fresh_duplicate_skips_after_health_read() -> None:
             [
                 {},
                 {"status": "ok"},
-                {"files": [{"filename": "lost", "exists": False}] * 4},
+                {"files": [{"filename": "lost", "exists": False}]},
             ],
-            "missing: lost",
+            "missing: lastfmstats-man-et-arms.json",
         ),
         (
             [
                 {},
                 {"status": "ok"},
-                {"files": [{"exists": True}] * 4},
+                {
+                    "files": [
+                        {"filename": "lastfmstats-man-et-arms.json", "exists": True}
+                    ]
+                },
                 {},
             ],
             "state",
@@ -262,7 +266,11 @@ def test_fresh_duplicate_skips_after_health_read() -> None:
             [
                 {},
                 {"status": "ok"},
-                {"files": [{"exists": True}] * 4},
+                {
+                    "files": [
+                        {"filename": "lastfmstats-man-et-arms.json", "exists": True}
+                    ]
+                },
                 {"revision": "sha"},
                 None,
             ],
@@ -272,7 +280,11 @@ def test_fresh_duplicate_skips_after_health_read() -> None:
             [
                 {},
                 {"status": "ok"},
-                {"files": [{"exists": True}] * 4},
+                {
+                    "files": [
+                        {"filename": "lastfmstats-man-et-arms.json", "exists": True}
+                    ]
+                },
                 {"revision": "sha"},
                 {"paths": {}},
             ],
@@ -282,7 +294,11 @@ def test_fresh_duplicate_skips_after_health_read() -> None:
             [
                 {},
                 {"status": "ok"},
-                {"files": [{"exists": True}] * 4},
+                {
+                    "files": [
+                        {"filename": "lastfmstats-man-et-arms.json", "exists": True}
+                    ]
+                },
                 {"revision": "sha"},
                 {"paths": {"/one-jobs": {}}},
                 None,

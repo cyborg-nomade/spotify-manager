@@ -60,7 +60,10 @@ backup before replacing the canonical Last.fm file.
 | `files/artists_total.json` | Followed Spotify artists. |
 | `files/stats_history.json` | Dated counts and growth history derived from the mirror set. |
 
-The web **Data signal board** refreshes albums, tracks, and artists independently.
+The web **Data signal board** refreshes the working copies of albums, tracks,
+and artists independently. When the shared manifest is available, the board
+shows its publication timestamps. Scheduled refreshes publish Last.fm scrobble
+history.
 Albums and tracks default to an incremental recent refresh: new items are merged
 without removing older mirror entries. Artists still require a cursor walk, but
 recent mode avoids extra reconciliation passes. Use full mode occasionally to
@@ -73,8 +76,8 @@ performs a complete saved-album refresh before selecting its alphabetical half.
 
 ### Shared canonical-file persistence
 
-`LibraryDataService` is the only production interface that hydrates or
-publishes the four managed files. Its Hub adapter stores a small `manifest.json`
+`LibraryDataService` hydrates the retained snapshots and publishes the Last.fm
+artifact. Its Hub adapter stores a small `manifest.json`
 and gzip-compressed blobs in the private dataset
 `cyborg-nomade/spotify-manager-data`. The manifest records each uncompressed
 file's SHA-256 checksum, size, update timestamp, and source.
@@ -83,8 +86,9 @@ The service downloads at an immutable dataset revision, verifies decompressed
 size and checksum, validates the expected JSON shape, and atomically replaces
 the working path. Publication commits the compressed artifact and updated
 manifest together using the previous Hub revision as an optimistic guard.
-Writes to different artifacts can rebase safely; a stale write to the same
-artifact is rejected.
+The Hub adapter accepts new publications for scrobble history. Each scrobble
+commit carries forward the existing Spotify manifest entries. A stale write to
+scrobble history is rejected.
 
 The Last.fm **Download** action exports the published scrobble artifact through
 the same revision-aware service into a request-owned temporary file. It verifies

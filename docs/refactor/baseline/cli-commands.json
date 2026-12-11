@@ -847,12 +847,12 @@
   },
   {
     "handler": "library_data_push_command",
-    "help": "Publish canonical working files to the shared dataset.",
+    "help": "Publish Last.fm scrobble history to the shared dataset.",
     "name": "library-data-push",
     "parameters": [
       {
         "default": null,
-        "help": "Push albums, tracks, artists, or scrobbles; repeat as needed.",
+        "help": "Publish Last.fm history (scrobbles).",
         "is_flag": false,
         "kind": "TyperOption",
         "multiple": true,

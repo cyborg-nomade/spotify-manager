@@ -10,6 +10,7 @@ from pathlib import Path
 
 from spotify_manager.application.ports.mirrors import LibraryDataStore
 from spotify_manager.core.library_data.models import ALL_ARTIFACTS
+from spotify_manager.core.library_data.models import SCROBBLES_ARTIFACT
 from spotify_manager.core.library_data.models import ArtifactName
 from spotify_manager.core.library_data.models import LibraryDataConfigurationError
 from spotify_manager.core.library_data.models import LibraryDataError
@@ -135,20 +136,20 @@ def artifact_for_path(path: Path) -> ArtifactName | None:
 
 
 def publish_managed_path(path: Path, *, source: str) -> bool:
-    """Publish a managed path through the original integrity-aware service.
+    """Publish Last.fm history and leave routine Spotify mirror updates local.
 
     Args:
         path: Updated canonical file.
         source: Existing provenance label.
 
     Returns:
-        Whether the path belongs to a managed artifact.
+        Whether the artifact was published.
 
     Raises:
         LibraryDataError: Reading, validating, or publishing the artifact fails.
     """
     artifact = artifact_for_path(path)
-    if artifact is None:
+    if artifact != SCROBBLES_ARTIFACT:
         return False
     get_library_data_service().publish(artifact, source=source)
     return True

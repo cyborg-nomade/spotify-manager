@@ -10,14 +10,7 @@ POLL_SECONDS = 20
 BLOCKED_RETRY_SECONDS = 60
 REQUEST_RETRY_SECONDS = 20
 MANUAL_MAX_RUNTIME = timedelta(hours=5)
-DURABLE_ARTIFACT_FILENAMES = frozenset(
-    {
-        "albums_total_new.json",
-        "liked_tracks_total.json",
-        "artists_total.json",
-        "lastfmstats-man-et-arms.json",
-    }
-)
+DURABLE_ARTIFACT_FILENAMES = frozenset({"lastfmstats-man-et-arms.json"})
 
 
 class AutomationError(RuntimeError):
@@ -69,39 +62,27 @@ class JobSpec:
 def refresh_jobs(
     *, full_rebuild: bool, scrobble_rebuild: bool = False
 ) -> tuple[JobSpec, ...]:
-    """Build a history-first manifest with matching Recent or Full selections.
+    """Select the scheduled Last.fm refresh.
 
     Args:
-        full_rebuild: Rebuild Last.fm history and all Spotify mirrors completely.
+        full_rebuild: Rebuild Last.fm history completely.
         scrobble_rebuild: Also rebuild history during a Recent run, for New Year.
 
     Returns:
-        Original ordered commands, query parameters and status/cancel routes.
+        Last.fm job with its start, status and cancellation routes.
     """
-    rebuild = str(full_rebuild).lower()
     start = "/commands/update-scrobble-history?dry_run=false"
     if full_rebuild or scrobble_rebuild:
         start += "&full_rebuild=true"
-    jobs = [
+    return (
         JobSpec(
             "Last.fm scrobble history",
             "update_scrobble_history",
             start,
             "/commands/update-scrobble-history-jobs/{job_id}",
             "/commands/update-scrobble-history-jobs/{job_id}/cancel",
-        )
-    ]
-    for resource in ("albums", "tracks", "artists"):
-        jobs.append(
-            JobSpec(
-                f"Spotify {resource} mirror",
-                f"refresh_library_mirror_{resource}",
-                f"/commands/refresh-library-mirrors/{resource}?full_rebuild={rebuild}",
-                "/commands/library-analysis-jobs/{job_id}",
-                "/commands/library-analysis-jobs/{job_id}/cancel",
-            )
-        )
-    return tuple(jobs)
+        ),
+    )
 
 
 JOBS = refresh_jobs(full_rebuild=False)

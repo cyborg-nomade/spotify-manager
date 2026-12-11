@@ -11,8 +11,8 @@ on:
     # Primary incremental runs: Monday-Saturday at 00:17 Berlin.
     - cron: "17 0 * * 1-6"
       timezone: "Europe/Berlin"
-    # All four sources share Recent/Full modes; Last.fm also rebuilds January 1.
-    # Primary weekly full rebuild for all sources: Sunday at 00:37 Berlin.
+    # Last.fm rebuilds weekly and on January 1.
+    # Primary weekly full rebuild: Sunday at 00:37 Berlin.
     - cron: "37 0 * * 0"
       timezone: "Europe/Berlin"
   workflow_dispatch:
@@ -23,7 +23,7 @@ on:
         default: false
         type: boolean
       full_rebuild:
-        description: Fully rebuild Last.fm history and all Spotify mirrors
+        description: Fully rebuild Last.fm history
         required: false
         default: false
         type: boolean
@@ -66,11 +66,11 @@ jobs:
         if: ${{ github.event_name == 'workflow_dispatch' && !inputs.check_only && inputs.flush_mode_only }}
         run: python .github/scripts/nightly_refresh.py --flush-mode-only
 
-      - name: Check Flush Mode and refresh recent durable library data
+      - name: Check Flush Mode and refresh recent Last.fm history
         if: ${{ (github.event_name == 'schedule' && (github.event.schedule == '17 19 * * 0-5' || github.event.schedule == '17 0 * * 1-6')) || (github.event_name == 'workflow_dispatch' && !inputs.check_only && !inputs.flush_mode_only && !inputs.full_rebuild) }}
         run: python .github/scripts/nightly_refresh.py $SCHEDULED_ARG
 
-      - name: Check Flush Mode and fully rebuild durable library data
+      - name: Check Flush Mode and fully rebuild Last.fm history
         if: ${{ (github.event_name == 'schedule' && (github.event.schedule == '37 19 * * 6' || github.event.schedule == '37 0 * * 0')) || (github.event_name == 'workflow_dispatch' && !inputs.check_only && !inputs.flush_mode_only && inputs.full_rebuild) }}
         run: python .github/scripts/nightly_refresh.py $SCHEDULED_ARG --full-rebuild
 

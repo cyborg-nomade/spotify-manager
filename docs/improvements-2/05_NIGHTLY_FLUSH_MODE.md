@@ -8,17 +8,15 @@
 ## Maintenance behavior
 
 Every ordinary nightly maintenance run checks live Flush Mode counts after health
-and before checking library-file freshness. Recent, Full and January 1 history
-rebuild runs use the same checker. If all four canonical files are already current,
-their refresh jobs remain skipped, but the policy observation still happens.
-Delayed duplicate triggers may repeat the inexpensive count check; they do not
-create duplicate library jobs merely to update policy.
+and before checking Last.fm history freshness. Recent, Full and January 1 history
+rebuild runs use the same checker. When the Last.fm snapshot is already current,
+ordinary scheduled runs skip the refresh after the policy check. Delayed duplicate
+triggers may repeat the count check.
 
 The existing Berlin schedules, early probes, 22:00–05:00 window, DST handling,
 workflow concurrency and manual maintenance budget are unchanged. Scheduled
-invocations outside the window start neither count checks nor library jobs.
-The existing ordered four-source manifest, reconnect behavior, automatic library
-rate-limit recovery and accepted checkpoints remain intact.
+invocations outside the window start neither count checks nor refresh jobs.
+The Last.fm job retains reconnect behavior and accepted checkpoints.
 
 The automation posts to the existing `/flush-mode/check` endpoint. That use case
 owns live Spotify reads, hysteresis, failure retention and field-preserving CAS.
@@ -37,7 +35,7 @@ or incomplete successful observations fail explicitly instead of reporting green
 ## Read-only and narrow manual verification
 
 `check_only` remains read-only. It verifies the usual authentication, shared
-state, four artifacts and idle routine endpoints, then reads `/flush-mode`.
+state, Last.fm history and idle routine endpoints, then reads `/flush-mode`.
 It never posts a count check, requests Spotify counts or changes operator control.
 Unobserved Automatic status is valid before the first successful policy check.
 

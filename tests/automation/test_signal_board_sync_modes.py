@@ -1,4 +1,4 @@
-"""Verify matching history/Spotify modes through the real automation entry point."""
+"""Verify Last.fm refresh modes through the real automation entry point."""
 
 import importlib.util
 import sys
@@ -60,9 +60,8 @@ def _responses(check_freshness: bool) -> list[object]:
     responses: list[object] = [{"status": "ok"}, flush_payload()]
     if check_freshness:
         responses.append({"files": []})
-    for index in range(4):
-        responses.append({"job_id": str(index)})
-        responses.append({"status": "completed", "detail": "Already current"})
+    responses.append({"job_id": "history"})
+    responses.append({"status": "completed", "detail": "Already current"})
     return responses
 
 
@@ -81,14 +80,13 @@ def _bind(
 
 
 @pytest.mark.parametrize(
-    ("instant", "arguments", "history_full", "spotify_full", "freshness"),
+    ("instant", "arguments", "history_full", "freshness"),
     [
-        ("2026-11-02T00:17:00+01:00", ["--scheduled"], False, False, True),
-        ("2026-11-01T22:17:00+01:00", ["--scheduled"], False, False, True),
+        ("2026-11-02T00:17:00+01:00", ["--scheduled"], False, True),
+        ("2026-11-01T22:17:00+01:00", ["--scheduled"], False, True),
         (
             "2026-11-07T22:37:00+01:00",
             ["--scheduled", "--full-rebuild"],
-            True,
             True,
             True,
         ),
@@ -97,12 +95,10 @@ def _bind(
             ["--scheduled", "--full-rebuild"],
             True,
             True,
-            True,
         ),
         (
             "2026-03-29T00:37:00+01:00",
             ["--scheduled", "--full-rebuild"],
-            True,
             True,
             True,
         ),
@@ -111,20 +107,18 @@ def _bind(
             ["--scheduled", "--full-rebuild"],
             True,
             True,
-            True,
         ),
-        ("2027-01-01T00:17:00+01:00", ["--scheduled"], True, False, False),
-        ("2026-11-03T14:00:00+01:00", ["--full-rebuild"], True, True, False),
-        ("2026-11-08T14:00:00+01:00", [], False, False, False),
+        ("2027-01-01T00:17:00+01:00", ["--scheduled"], True, False),
+        ("2026-11-03T14:00:00+01:00", ["--full-rebuild"], True, False),
+        ("2026-11-08T14:00:00+01:00", [], False, False),
     ],
 )
-def test_main_dispatches_all_four_sources_in_the_selected_mode(
+def test_main_dispatches_only_lastfm_in_the_selected_mode(
     dispatcher: ModuleType,
     mocker: MockerFixture,
     instant: str,
     arguments: list[str],
     history_full: bool,
-    spotify_full: bool,
     freshness: bool,
 ) -> None:
     """Exercise modes, annual override, delayed probes, DST, and unchanged results.
@@ -135,7 +129,6 @@ def test_main_dispatches_all_four_sources_in_the_selected_mode(
         instant: Aware run time around calendar boundaries.
         arguments: Actual CLI selections used by Actions or manual dispatch.
         history_full: Expected Last.fm rebuild selection.
-        spotify_full: Expected mode for all three Spotify mirrors.
         freshness: Whether the duplicate-trigger read must occur.
     """
     client = FakeClient(_responses(freshness))
@@ -145,17 +138,10 @@ def test_main_dispatches_all_four_sources_in_the_selected_mode(
     for method, path in client.calls:
         if method == "POST" and path.startswith("/commands/"):
             starts.append(urlsplit(path))
-    assert [item.path for item in starts] == [
-        "/commands/update-scrobble-history",
-        "/commands/refresh-library-mirrors/albums",
-        "/commands/refresh-library-mirrors/tracks",
-        "/commands/refresh-library-mirrors/artists",
-    ]
+    assert [item.path for item in starts] == ["/commands/update-scrobble-history"]
     history_query = parse_qs(starts[0].query)
     assert history_query["dry_run"] == ["false"]
     assert history_query.get("full_rebuild", ["false"]) == [str(history_full).lower()]
-    for item in starts[1:]:
-        assert parse_qs(item.query) == {"full_rebuild": [str(spotify_full).lower()]}
     assert (("GET", "/library-mirrors/status") in client.calls) is freshness
     assert client.calls[1] == ("POST", "/flush-mode/check")
 
