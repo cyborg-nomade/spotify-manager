@@ -30,6 +30,9 @@ from spotify_manager.domain.web_access import listening_asset_cache_control
 from spotify_manager.infrastructure.async_jobs import JobTasks
 from spotify_manager.infrastructure.listening.cover_cache import AlbumCoverCache
 from spotify_manager.infrastructure.listening.library_runtime import LibraryRuntime
+from spotify_manager.infrastructure.listening.library_source import (
+    WorkingLibraryCollections,
+)
 from spotify_manager.infrastructure.listening.origin_cache import ArtistOriginCache
 from spotify_manager.infrastructure.listening.tag_cache import ArtistTagCache
 from spotify_manager.interfaces.http.listening import router as listening_router
@@ -217,7 +220,9 @@ async def lifespan(app: FastAPI) -> AsyncIterator[None]:
             ],
         )
         app.state.listening = fixture.runtime
-        app.state.listening_library = LibraryRuntime(fixture.service)
+        app.state.listening_library = LibraryRuntime(
+            WorkingLibraryCollections(fixture.service.paths)
+        )
         app.state.listening_album_tracklists = fixture_tracklists()
         export_tasks = JobTasks()
         app.state.listening_exports = PlaylistExportRuntime(

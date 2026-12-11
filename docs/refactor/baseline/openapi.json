@@ -19388,6 +19388,29 @@
         ]
       }
     },
+    "/library-mirrors/download": {
+      "get": {
+        "description": "Download Spotify working collections and their checksums as a ZIP.",
+        "operationId": "download_spotify_mirrors_library_mirrors_download_get",
+        "responses": {
+          "200": {
+            "content": {
+              "application/zip": {
+                "schema": {
+                  "format": "binary",
+                  "type": "string"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "409": {
+            "description": "A required Spotify working copy is missing or invalid."
+          }
+        },
+        "summary": "Download Spotify Mirrors"
+      }
+    },
     "/library-mirrors/status": {
       "get": {
         "description": "Return durable update metadata for all canonical data files.",

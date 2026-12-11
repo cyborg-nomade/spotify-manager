@@ -5,6 +5,7 @@ from typing import cast
 
 import pytest
 
+from spotify_manager.application.artist_review_effects import LikedArtistCredits
 from spotify_manager.application.artist_review_effects import ReviewCatalog
 from spotify_manager.application.artist_review_effects import ReviewInteraction
 from spotify_manager.application.artist_review_membership import MembershipPage
@@ -64,6 +65,11 @@ class MemoryReview:
             Named raw page reader.
         """
         return MemoryMembershipPages(self.edge, identity)
+
+    async def liked_credits(self) -> LikedArtistCredits:
+        """Exercise the named live verification boundary in the injected runner."""
+        await self.edge.current_user_saved_tracks(limit=50)
+        return LikedArtistCredits()
 
     async def append(self, identity: str, uri: str, description: str) -> object:
         """Accept the original fake destination effect.

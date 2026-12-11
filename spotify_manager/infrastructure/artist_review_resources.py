@@ -12,6 +12,7 @@ from spotify_manager.application.artist_review_catalog import CatalogReads
 from spotify_manager.application.artist_review_catalog import FirstTrack
 from spotify_manager.application.artist_review_catalog import RawReleasePage
 from spotify_manager.application.artist_review_catalog import ReleasePage
+from spotify_manager.application.artist_review_effects import LikedArtistCredits
 from spotify_manager.application.artist_review_membership import MembershipPage
 from spotify_manager.application.artist_review_membership import MembershipPages
 from spotify_manager.application.artist_review_values import ArtistReviewPaths
@@ -24,7 +25,9 @@ from spotify_manager.application.ports.state import AsyncRoutineState as Routine
 from spotify_manager.core.state.service import StateService
 from spotify_manager.domain.artist_review_values import ReleaseCandidate
 from spotify_manager.domain.artist_review_values import TrackCandidate
+from spotify_manager.infrastructure.artist_review_likes import liked_artist_credits
 from spotify_manager.infrastructure.async_work import blocking_capacity
+from spotify_manager.infrastructure.cli_cancellation import check_cli_interruption
 from spotify_manager.infrastructure.legacy.artist_review_catalog import (
     LegacyCatalogCache,
 )
@@ -284,6 +287,10 @@ class ReviewSpotifyAccess:
     spotify: Spotify
     retry: RetryCall
 
+    async def liked_credits(self) -> LikedArtistCredits:
+        """Read current Spotify likes using the review's retry policy."""
+        return await liked_artist_credits(self.spotify, self.retry)
+
     def pages(self, identity: str) -> MembershipPages:
         """Select a queue page reader.
 
@@ -351,6 +358,7 @@ class ReviewSpotifyAccess:
 
         for attempt in self.retry.attempts(description):
             async with attempt:
+                check_cli_interruption()
                 response = await remove_library_artists(self.spotify, uris)
         return response
 

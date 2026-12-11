@@ -12,6 +12,16 @@ from spotipy.exceptions import SpotifyException
 
 from spotify_manager import main
 from spotify_manager.interfaces.cli.output import TYPER_OUTPUT
+from spotify_manager.interfaces.operations import fresh_mirrors
+from tests.support.spotify_mirrors import seed_completed_mirrors
+
+
+@pytest.fixture(autouse=True)
+def completed_spotify_collections() -> None:
+    """Let prompt tests reuse an already completed local Spotify refresh."""
+    seed_completed_mirrors(
+        fresh_mirrors.DEFAULT_LIVE_MIRROR_PATHS, ("albums", "tracks", "artists")
+    )
 
 
 class FakeProgress:

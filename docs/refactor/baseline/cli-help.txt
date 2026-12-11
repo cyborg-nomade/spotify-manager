@@ -25,7 +25,7 @@ $ spotify-manager --help
 │ library-data-status           Show durable versions and local synchronization for canonical      │
 │                               files.                                                             │
 │ library-data-pull             Hydrate canonical working files from the shared dataset.           │
-│ library-data-push             Publish canonical working files to the shared dataset.             │
+│ library-data-push             Publish Last.fm scrobble history to the shared dataset.            │
 │ upload-library-files-to-hf    Upload refreshed Spotify and Last.fm exports to the HF Space.      │
 │ new-year                      Build the annual retrospective, or preview it without changing     │
 │                               Spotify.                                                           │
@@ -457,10 +457,10 @@ $ spotify-manager library-data-push --help
 
  Usage: spotify-manager library-data-push [OPTIONS]
 
- Publish canonical working files to the shared dataset.
+ Publish Last.fm scrobble history to the shared dataset.
 
 ╭─ Options ────────────────────────────────────────────────────────────────────────────────────────╮
-│ --artifact  -a      TEXT  Push albums, tracks, artists, or scrobbles; repeat as needed.          │
+│ --artifact  -a      TEXT  Publish Last.fm history (scrobbles).                                   │
 │ --yes       -y            Publish without confirmation.                                          │
 │ --help                    Show this message and exit.                                            │
 ╰──────────────────────────────────────────────────────────────────────────────────────────────────╯

@@ -98,6 +98,7 @@ export class LibraryBridge {
         signal,
       );
       if (status.state === "stale") result.unavailable = status.message;
+      result.checking = status.checking;
       return result;
     } catch (error) {
       if (
@@ -108,7 +109,7 @@ export class LibraryBridge {
         throw error;
       return {
         unavailable:
-          "Collection evidence could not be loaded. Your listening history is still available. Use Check publications to retry.",
+          "Collection evidence could not be loaded. Your listening history is still available. Use Check collections to retry.",
       };
     }
   }

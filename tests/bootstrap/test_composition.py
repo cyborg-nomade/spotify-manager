@@ -266,11 +266,11 @@ def test_managed_path_publication_uses_configured_service(tmp_path: Path) -> Non
     Args:
         tmp_path: Isolated directory for an unmanaged file with the same basename.
     """
-    path = library_data.DEFAULT_ARTIFACT_PATHS["albums"]
+    path = library_data.DEFAULT_ARTIFACT_PATHS["scrobbles"]
     path.parent.mkdir(parents=True, exist_ok=True)
-    path.write_bytes(b"[]\n")
+    path.write_bytes(b'{"scrobbles":[]}\n')
     assert library_data.publish_managed_path(path, source="composition-test")
     snapshot = library_data.get_library_data_service().snapshot()
-    metadata = snapshot.document["artifacts"]["albums"]
+    metadata = snapshot.document["artifacts"]["scrobbles"]
     assert metadata["source"] == "composition-test"
     assert not library_data.publish_managed_path(tmp_path / path.name, source="ignored")

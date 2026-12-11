@@ -12,6 +12,8 @@ from rich.table import Table
 from spotify_manager.core.library_data import ALL_ARTIFACTS
 from spotify_manager.core.library_data import ArtifactName
 from spotify_manager.core.library_data import LibraryDataError
+from spotify_manager.core.library_data.models import SCROBBLES_ARTIFACT
+from spotify_manager.core.library_data.models import require_library_publication
 from spotify_manager.core.library_data.models import validate_artifact_name
 from spotify_manager.core.library_data.service import ArtifactStatus
 from spotify_manager.core.library_data.service import LibraryDataService
@@ -128,7 +130,7 @@ class LibraryDataCLI:
             typer.Option(
                 "--artifact",
                 "-a",
-                help="Push albums, tracks, artists, or scrobbles; repeat as needed.",
+                help="Publish Last.fm history (scrobbles).",
             ),
         ],
         yes: bool,
@@ -139,20 +141,20 @@ class LibraryDataCLI:
             artifact: Artifact supplied by the caller.
             yes: Yes supplied by the caller.
         """
-        names = self._selected_artifacts(artifact or ())
-        if not yes and (
-            not await terminal_confirm(
-                "Publish local canonical files for " + ", ".join(names) + "?"
-            )
-        ):
+        names = self._selected_artifacts(artifact or (SCROBBLES_ARTIFACT,))
+        try:
+            for name in names:
+                require_library_publication(name)
+        except LibraryDataError as exc:
+            self._report_selected_artifacts_library_data_failure(exc)
+        if not yes and not await terminal_confirm("Publish local scrobble history?"):
             typer.echo("Library data was not changed.")
             return
         console = self.create_console()
         service = await self._administration()
         try:
-            for name in names:
-                saved = await service.publish(name)
-                console.print(f"Published {name} at revision {saved.revision}.")
+            saved = await service.publish(SCROBBLES_ARTIFACT)
+            console.print(f"Published scrobbles at revision {saved.revision}.")
         except LibraryDataError as exc:
             self._report_library_data_push_library_data_failure(exc, console)
 

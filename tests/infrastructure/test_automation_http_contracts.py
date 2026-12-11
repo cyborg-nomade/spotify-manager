@@ -282,17 +282,30 @@ def test_artifact_codec_ignores_unknown_absent_naive_and_invalid_rows() -> None:
         None,
         {},
         {"exists": True, "filename": "unknown"},
-        {"exists": True, "filename": "artists_total.json", "updated_at": 5},
-        {"exists": True, "filename": "artists_total.json", "updated_at": "bad"},
-        {"exists": True, "filename": "artists_total.json", "updated_at": "2026-09-24"},
+        {"exists": True, "filename": "lastfmstats-man-et-arms.json", "updated_at": 5},
+        {
+            "exists": True,
+            "filename": "lastfmstats-man-et-arms.json",
+            "updated_at": "bad",
+        },
+        {
+            "exists": True,
+            "filename": "lastfmstats-man-et-arms.json",
+            "updated_at": "2026-09-24",
+        },
         {
             "exists": True,
             "filename": "artists_total.json",
             "updated_at": "2026-09-24T01:00:00+01:00",
         },
+        {
+            "exists": True,
+            "filename": "lastfmstats-man-et-arms.json",
+            "updated_at": "2026-09-24T01:00:00+01:00",
+        },
     ]
     assert artifact_updates({"files": files}) == {
-        "artists_total.json": datetime(2026, 9, 24, tzinfo=UTC)
+        "lastfmstats-man-et-arms.json": datetime(2026, 9, 24, tzinfo=UTC)
     }
     assert artifact_updates({}) is None
 

@@ -114,40 +114,42 @@ collapsible objects; Advanced JSON remains available for deliberate repairs.
 
 ## Shared library-data commands
 
-The three canonical Spotify mirrors and canonical Last.fm history are stored as
-gzip-compressed, checksummed artifacts in the private dataset
-`cyborg-nomade/spotify-manager-data`. The CLI, local web app, and deployed Space
-hydrate the same ordinary working JSON paths. Successful managed writes publish
-one artifact and the manifest in a revision-guarded Hub commit.
+Last.fm history is stored as a gzip-compressed, checksummed artifact in the private
+dataset `cyborg-nomade/spotify-manager-data`. Refreshes publish scrobble history and
+its manifest entry in a revision-guarded Hub commit. Spotify syncs and routine
+updates write local working copies. The dataset retains earlier Spotify snapshots
+for explicit reads and recovery.
 
 ```console
 just library-data-status
 just library-data-pull
 just library-data-pull --artifact tracks
-just library-data-push --artifact albums --yes
+just library-data-push --artifact scrobbles --yes
 ```
 
 `library-data-status` compares local checksums with the durable manifest. Pull
 retains a local fallback when an artifact has not been seeded. Push is intended
-for initial seeding and deliberate recovery; normal refresh routines publish
-automatically. Dataset commit history is the durable backup chain.
+for initial Last.fm seeding and deliberate recovery. Existing Spotify snapshots
+are available to read and hydrate, with their publication dates fixed. Ordinary
+app and CLI starts hydrate Last.fm history. Listening Explorer and routines that
+require current Spotify collections check their local copies and run a full sync
+when the previous one is missing or six hours old.
+
+Use **Download Spotify mirrors** in the Cockpit to save the working copies
+offline. The ZIP contains followed artists, saved albums, liked tracks, and a
+manifest with each file's update time and checksum. For migration, run a Full
+sync for all three collections, then save the ZIP outside the Space. Keep the
+followed-artists file separately from your Last.fm history.
 
 ### Nightly refresh automation
 
 `.github/workflows/nightly-library-refresh.yml` uses free GitHub Actions hosted
-runners to wake the private Space and update Last.fm history, albums, tracks,
-and artists sequentially. Primary Recent runs are Monday-Saturday at 00:17
-Europe/Berlin; Sunday's 00:37 run fully rebuilds all four sources. Early probes
-help compensate for delayed GitHub scheduling and exit unless they arrive inside
-the 22:00-05:00 maintenance window. Berlin daylight-saving transitions and the
-05:00 deadline are respected. Spotify mirror rate limits wait and retry
-automatically; deadline stops retain accepted checkpoints. Space rebuilds can
-reset container-local scan progress, while durable publications remain intact.
-
-Incremental artist refreshes retain the current mirror and live-verify new
-`YourLibrary.json` candidates in batches. Full rebuilds first try Spotify's
-followed-artists cursor; its common HTTP 502 response (or a bounded page budget)
-switches safely to live batch verification so the job cannot retry forever.
+runners to wake the private Space and update Last.fm history. Primary Recent
+runs are Monday-Saturday at 00:17 Europe/Berlin. Sunday's 00:37 run fully rebuilds
+Last.fm history. Early probes help compensate for delayed GitHub scheduling and
+exit unless they arrive inside the 22:00-05:00 Berlin maintenance window,
+including on daylight-saving transitions. Deadline stops retain accepted
+checkpoints.
 
 The workflow requires matching `AUTOMATION_TOKEN` secrets in GitHub Actions and
 the Space, plus a GitHub `HF_SPACE_TOKEN` secret that can access the private
@@ -163,6 +165,12 @@ Manual dispatch includes read-only `check_only`, `full_rebuild`, and
 ## Library mirror commands
 
 The library mirror is built through two deliberately separate commands.
+
+Manual Spotify mirror refreshes wait for reported rate-limit cooldowns and
+retry automatically. Incremental artist refreshes keep the current mirror and
+live-verify new `YourLibrary.json` candidates in batches. Full artist rebuilds
+first try Spotify's followed-artists cursor and switch to live batch verification
+on HTTP 502 or when the page budget is reached.
 
 ### `analyse-library-async`
 
@@ -1525,7 +1533,10 @@ just recover-removed-albums --dry-run --limit 25
 
 Reviews `artists_total.json`, unfollows eligible zero-liked artists, and places
 a selected track in the configured queue tier without moving artists that
-should remain in an existing tier. The workflow is logged and resumable.
+should remain in an existing tier. Before sending a new or pending unfollow,
+the routine scans Spotify's saved tracks for current artist credits. If the scan
+cannot verify the whole list, the unfollow stays pending. The workflow is logged
+and resumable.
 
 ```console
 uv run spotify-manager review-artists --limit 25
@@ -1645,10 +1656,9 @@ active jobs, and cancel through `/commands/new-year-jobs` and
 `/commands/new-year-jobs/{job_id}[/cancel]`. History-only rebuilds use
 `POST /commands/update-scrobble-history?dry_run=false&full_rebuild=true`.
 
-The nightly GitHub Actions workflow selects Recent or Full for Last.fm together
-with the Spotify mirrors: weekly Full runs rebuild all four sources. **January 1**
-also forces a complete Last.fm rebuild, using the Berlin run date. The
-retrospective itself is started manually from the New Year's Routines panel
+The nightly GitHub Actions workflow selects Recent or Full for Last.fm.
+**January 1** also forces a complete Last.fm rebuild, using the Berlin run date.
+The retrospective itself is started manually from the New Year's Routines panel
 after the year has ended.
 
 A rebuild fetches a fixed API time range, checks pagination totals, backs up the

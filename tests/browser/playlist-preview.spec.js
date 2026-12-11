@@ -96,7 +96,7 @@ test("the playlist reconciles repeated and unresolved plays and exports the full
   );
   await page.getByRole("button", { name: "Download playlist CSV" }).click();
   await expect(page.locator("#playlist-message")).toContainText(
-    "A publication version expired",
+    "A source version expired",
   );
 });
 

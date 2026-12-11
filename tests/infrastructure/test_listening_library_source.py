@@ -1,5 +1,6 @@
 """Verified multi-artifact reads, bounded caching and generation lifecycle."""
 
+import json
 from pathlib import Path
 from threading import Event
 from unittest.mock import patch
@@ -12,6 +13,9 @@ from spotify_manager.core.library_data.models import LibraryDataConflictError
 from spotify_manager.domain.listening_library_values import LibraryCatalog
 from spotify_manager.infrastructure.listening.library_runtime import LibraryRuntime
 from spotify_manager.infrastructure.listening.library_source import LibraryPublications
+from spotify_manager.infrastructure.listening.library_source import (
+    WorkingLibraryCollections,
+)
 from tests.support.listening import ListeningFixture
 from tests.support.listening import listening_fixture
 from tests.support.listening_library import album
@@ -47,6 +51,27 @@ def test_three_sources_share_one_revision_without_hydrating_or_writing(
         side_effect=AssertionError("cache bypass"),
     ):
         assert source.read().snapshot == result.snapshot
+
+
+def test_working_collection_sync_changes_explorer_without_a_hub_write(
+    tmp_path: Path,
+) -> None:
+    """New local albums create a new generation and leave the old one pinned."""
+    fixture = listening_fixture(tmp_path)
+    publish_collection(fixture, "albums", [album(identity=1)])
+    paths = fixture.service.paths
+    paths["artists"].write_text("[]")
+    paths["tracks"].write_text("[]")
+    paths["albums"].write_text(json.dumps([album(identity=2)]))
+    revision = fixture.service.snapshot().revision
+    source = WorkingLibraryCollections(paths)
+    first = source.read()
+    paths["albums"].write_text(json.dumps([album(identity=3)]))
+    second = source.read()
+    assert first.snapshot != second.snapshot
+    assert first.entries[0].uri.endswith("2".zfill(22))
+    assert second.entries[0].uri.endswith("3".zfill(22))
+    assert fixture.service.snapshot().revision == revision
 
 
 @pytest.mark.parametrize(

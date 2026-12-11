@@ -26,6 +26,7 @@ from spotify_manager.core.library_data.models import LibraryDataIntegrityError
 from spotify_manager.core.library_data.models import LibraryDataSnapshot
 from spotify_manager.core.library_data.models import manifest_bytes
 from spotify_manager.core.library_data.models import new_manifest
+from spotify_manager.core.library_data.models import require_library_publication
 from spotify_manager.core.library_data.models import validate_manifest
 
 
@@ -142,6 +143,7 @@ class HubLibraryDataStore:
         message: str,
     ) -> LibraryDataSnapshot:
         """Commit one compressed artifact and its manifest atomically."""
+        require_library_publication(name)
         validated = validate_manifest(manifest)
         metadata_raw = validated["artifacts"][name]
         metadata = ArtifactMetadata(

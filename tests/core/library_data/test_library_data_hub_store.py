@@ -1,5 +1,6 @@
 import gzip
 import json
+from pathlib import Path
 from types import SimpleNamespace
 
 import pytest
@@ -7,8 +8,11 @@ from huggingface_hub.errors import EntryNotFoundError
 from huggingface_hub.errors import HfHubHTTPError
 from requests import Response
 
+from spotify_manager.core.library_data import LibraryDataConfigurationError
 from spotify_manager.core.library_data import LibraryDataConflictError
+from spotify_manager.core.library_data.models import ARTIFACT_FILENAMES
 from spotify_manager.core.library_data.models import ArtifactMetadata
+from spotify_manager.core.library_data.models import ArtifactName
 from spotify_manager.core.library_data.models import new_manifest
 from spotify_manager.core.library_data.models import with_artifact
 from spotify_manager.infrastructure.huggingface import library_data_store
@@ -33,10 +37,11 @@ class FakeApi:
         return SimpleNamespace(oid="saved-revision")
 
 
-def metadata():
+def metadata(name: ArtifactName = "albums") -> ArtifactMetadata:
+    filename = ARTIFACT_FILENAMES[name]
     return ArtifactMetadata(
-        filename="albums_total_new.json",
-        blob_path="artifacts/albums_total_new.json.gz",
+        filename=filename,
+        blob_path=f"artifacts/{filename}.gz",
         sha256="0" * 64,
         size_bytes=2,
         updated_at="2026-08-24T12:00:00+00:00",
@@ -44,8 +49,12 @@ def metadata():
     )
 
 
-def test_hub_data_store_reads_and_commits_two_files(tmp_path, monkeypatch):
+def test_hub_data_store_reads_and_commits_two_files(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """Commit Last.fm bytes and retain the prior Spotify manifest entry."""
     manifest = with_artifact(new_manifest(), "albums", metadata())
+    manifest = with_artifact(manifest, "scrobbles", metadata("scrobbles"))
     manifest_path = tmp_path / "manifest.json"
     manifest_path.write_text(json.dumps(manifest))
 
@@ -58,21 +67,35 @@ def test_hub_data_store_reads_and_commits_two_files(tmp_path, monkeypatch):
 
     snapshot = store.read()
     saved = store.write(
-        "albums",
-        b"[]",
+        "scrobbles",
+        b'{"scrobbles":[]}',
         snapshot.document,
         expected_revision=snapshot.revision,
-        message="publish albums",
+        message="publish scrobbles",
     )
 
     assert saved.revision == "saved-revision"
     assert api.commit_kwargs["parent_commit"] == "repo-revision"
     operations = api.commit_kwargs["operations"]
     assert [operation.path_in_repo for operation in operations] == [
-        "artifacts/albums_total_new.json.gz",
+        "artifacts/lastfmstats-man-et-arms.json.gz",
         "manifest.json",
     ]
-    assert gzip.decompress(operations[0].path_or_fileobj) == b"[]"
+    assert gzip.decompress(operations[0].path_or_fileobj) == b'{"scrobbles":[]}'
+    published = json.loads(operations[1].path_or_fileobj)
+    assert published["artifacts"]["albums"] == manifest["artifacts"]["albums"]
+
+
+@pytest.mark.parametrize("name", ["albums", "tracks", "artists"])
+def test_hub_store_rejects_spotify_mirror_writes(name: ArtifactName) -> None:
+    """Prevent any Spotify mirror upload at the Hub write boundary."""
+    api = FakeApi()
+    store = HubLibraryDataStore("owner/data", api=api)
+    with pytest.raises(LibraryDataConfigurationError, match="publication is paused"):
+        store.write(
+            name, b"[]", new_manifest(), expected_revision="old", message="test"
+        )
+    assert api.commit_kwargs is None
 
 
 def test_hub_data_store_restores_pinned_blob(tmp_path, monkeypatch):
@@ -97,17 +120,18 @@ def test_hub_data_store_restores_pinned_blob(tmp_path, monkeypatch):
     assert requested["revision"] == "pinned"
 
 
-def test_hub_data_store_translates_parent_conflict():
+def test_hub_data_store_translates_parent_conflict() -> None:
+    """Retain the conflict mapping for a Last.fm publication."""
     response = Response()
     response.status_code = 409
     api = FakeApi()
     api.error = HfHubHTTPError("conflict", response=response)
-    manifest = with_artifact(new_manifest(), "albums", metadata())
+    manifest = with_artifact(new_manifest(), "scrobbles", metadata("scrobbles"))
 
     with pytest.raises(LibraryDataConflictError, match="Hugging Face"):
         HubLibraryDataStore("owner/data", api=api).write(
-            "albums",
-            b"[]",
+            "scrobbles",
+            b'{"scrobbles":[]}',
             manifest,
             expected_revision="old",
             message="conflict",

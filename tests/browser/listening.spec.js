@@ -1176,7 +1176,7 @@ test("library bridge keeps name evidence, source dates, CSV and history navigati
   await expect(page.locator("#library-source")).toContainText(
     "Saved albums · ready",
   );
-  await expect(page.locator("#library-source")).toContainText("published");
+  await expect(page.locator("#library-source")).toContainText("updated");
   await expect(page.locator("#library-chart canvas")).toHaveCount(1);
   const libraryBounds = await page.locator("#library-chart").boundingBox();
   expect(libraryBounds.height).toBeGreaterThan(200);

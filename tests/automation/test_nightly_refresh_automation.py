@@ -61,9 +61,11 @@ def test_maintenance_deadline_tracks_berlin_dst(nightly: ModuleType) -> None:
 
 
 def test_job_sets_select_incremental_or_full_rebuild(nightly: ModuleType) -> None:
-    assert "full_rebuild=false" in nightly.JOBS[1].start_path
-    assert "full_rebuild=true" in nightly.FULL_REBUILD_JOBS[1].start_path
-    assert len(nightly.JOBS) == len(nightly.FULL_REBUILD_JOBS) == 4
+    """Schedule a Last.fm refresh only, in the requested mode."""
+    (recent,) = nightly.JOBS
+    (full,) = nightly.FULL_REBUILD_JOBS
+    assert recent.start_path == "/commands/update-scrobble-history?dry_run=false"
+    assert full.start_path == f"{recent.start_path}&full_rebuild=true"
 
 
 def test_required_environment_never_allows_missing_secrets(
@@ -188,7 +190,7 @@ def test_nightly_artist_map_leaves_existing_backfill_to_complete() -> None:
 
 
 def test_start_job_reconnects_to_its_existing_job(nightly: ModuleType) -> None:
-    spec = nightly.JOBS[1]
+    spec = nightly.JOBS[0]
     client = FakeClient([nightly.ApiError(409, {"detail": {"job_id": "existing"}})])
 
     assert nightly.start_job(client, spec) == "existing"
@@ -212,7 +214,7 @@ def test_scrobble_job_waits_for_an_unrelated_playlist_job(
 
 
 def test_poll_job_reports_completion_and_space_restart(nightly: ModuleType) -> None:
-    spec = nightly.JOBS[2]
+    spec = nightly.JOBS[0]
     completed = FakeClient(
         [
             {"status": "running", "detail": "working"},
@@ -231,7 +233,7 @@ def test_poll_job_reports_completion_and_space_restart(nightly: ModuleType) -> N
 
 
 def test_poll_job_cancels_at_the_deadline(nightly: ModuleType) -> None:
-    spec = nightly.JOBS[3]
+    spec = nightly.JOBS[0]
     client = FakeClient([{"status": "cancelling"}], remaining=0)
 
     assert nightly.poll_job(client, spec, "job") == "deadline"
@@ -241,20 +243,20 @@ def test_poll_job_cancels_at_the_deadline(nightly: ModuleType) -> None:
 def test_poll_job_keeps_following_automatic_rate_limit_retries(
     nightly: ModuleType,
 ) -> None:
-    """Keep the artist sync active through repeated cooldowns until completion.
+    """Keep tracking the scheduled job through repeated cooldowns.
 
     Args:
         nightly: Loaded automation entry point with isolated external resources.
     """
     client = FakeClient(
         [
-            {"status": "waiting", "detail": "Spotify rate limit reached; retry 1"},
-            {"status": "running", "detail": "Retrying Spotify request"},
-            {"status": "waiting", "detail": "Spotify rate limit reached; retry 2"},
-            {"status": "completed", "detail": "Analysis completed"},
+            {"status": "waiting", "detail": "Rate limit reached; retry 1"},
+            {"status": "running", "detail": "Retrying request"},
+            {"status": "waiting", "detail": "Rate limit reached; retry 2"},
+            {"status": "completed", "detail": "History updated"},
         ]
     )
-    assert nightly.poll_job(client, nightly.JOBS[3], "artists") == "completed"
+    assert nightly.poll_job(client, nightly.JOBS[0], "history") == "completed"
     assert client.sleeps == [nightly.POLL_SECONDS] * 3
 
 
@@ -269,13 +271,11 @@ def test_nightly_refresh_stops_cleanly_after_a_rate_limit(
         mocker: Isolated mocks for the original I/O and application boundaries.
     """
     client = FakeClient([{"status": "ok"}, flush_payload()])
-    stages = mocker.patch.object(
-        automation_run, "run_job", side_effect=["completed", "paused"]
-    )
+    stages = mocker.patch.object(automation_run, "run_job", return_value="paused")
 
     assert nightly.run_nightly_refresh(client) == 0
     assert client.calls == [("GET", "/health"), ("POST", "/flush-mode/check")]
-    assert stages.call_count == 2
+    stages.assert_called_once()
 
 
 def test_duplicate_schedule_skips_when_all_artifacts_are_fresh(
@@ -319,12 +319,15 @@ def test_duplicate_schedule_skips_when_all_artifacts_are_fresh(
 
 
 @pytest.mark.parametrize(
-    "stale_filename", ["artists_total.json", "lastfmstats-man-et-arms.json"]
+    ("stale_filename", "expected"),
+    [("artists_total.json", True), ("lastfmstats-man-et-arms.json", False)],
 )
-def test_stale_artifact_does_not_suppress_scheduled_refresh(
+def test_freshness_uses_only_lastfm_history(
     nightly: ModuleType,
     stale_filename: str,
+    expected: bool,
 ) -> None:
+    """Exclude stale Spotify snapshots from the Last.fm freshness decision."""
     files = [
         {
             "filename": filename,
@@ -335,20 +338,28 @@ def test_stale_artifact_does_not_suppress_scheduled_refresh(
                 else "2026-08-29T00:30:00+00:00"
             ),
         }
-        for filename in nightly.DURABLE_ARTIFACT_FILENAMES
+        for filename in (*nightly.DURABLE_ARTIFACT_FILENAMES, "artists_total.json")
     ]
     client = FakeClient([{"files": files}])
 
-    assert not nightly.durable_artifacts_are_fresh(
-        client,
-        datetime(2026, 8, 28, 20, 0, tzinfo=UTC),
+    assert (
+        nightly.durable_artifacts_are_fresh(
+            client,
+            datetime(2026, 8, 28, 20, 0, tzinfo=UTC),
+        )
+        is expected
     )
 
 
-def test_connection_check_requires_all_durable_artifacts(
+def test_connection_check_requires_lastfm_history_only(
     nightly: ModuleType,
 ) -> None:
-    files = [{"filename": spec.label, "exists": True} for spec in nightly.JOBS]
+    """Allow missing Spotify artifacts while requiring published scrobbles."""
+    files = [
+        {"filename": name, "exists": True}
+        for name in nightly.DURABLE_ARTIFACT_FILENAMES
+    ]
+    files.insert(0, {"filename": "artists_total.json", "exists": False})
     client = FakeClient(
         [
             {"status": "ok"},
@@ -375,7 +386,7 @@ def test_connection_check_requires_all_durable_artifacts(
             {"files": files[:-1]},
         ]
     )
-    with pytest.raises(nightly.AutomationError, match="status is incomplete"):
+    with pytest.raises(nightly.AutomationError, match="lastfmstats-man-et-arms"):
         nightly.run_connection_check(missing)
 
 
@@ -415,10 +426,11 @@ def test_new_year_scrobble_rebuild_override(
     assert nightly.scrobble_rebuild_due(datetime.fromisoformat(timestamp)) is expected
 
 
-def test_scrobble_rebuild_can_run_independently_of_spotify_mode(nightly):
-    jobs = nightly.refresh_jobs(full_rebuild=False, scrobble_rebuild=True)
-    assert "full_rebuild=true" in jobs[0].start_path
-    assert "full_rebuild=false" in jobs[1].start_path
+def test_new_year_selects_only_full_lastfm_job(nightly: ModuleType) -> None:
+    """Apply the annual rebuild override without adding any Spotify jobs."""
+    assert nightly.refresh_jobs(full_rebuild=False, scrobble_rebuild=True) == (
+        nightly.FULL_REBUILD_JOBS
+    )
 
 
 @pytest.mark.parametrize(
@@ -437,7 +449,10 @@ def test_scrobble_rebuild_can_run_independently_of_spotify_mode(nightly):
 def test_connection_check_prevents_unsafe_deployment(
     nightly, state, paths, jobs, error
 ):
-    files = [{"filename": spec.label, "exists": True} for spec in nightly.JOBS]
+    files = [
+        {"filename": name, "exists": True}
+        for name in nightly.DURABLE_ARTIFACT_FILENAMES
+    ]
     client = FakeClient(
         [
             {"status": "ok"},

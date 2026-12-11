@@ -90,7 +90,7 @@ def main() -> int:
     from spotify_manager import api
 
     assert (
-        len(api.app.routes) == 139
+        len(api.app.routes) == 140
     )  # Includes the explorer and enrichment lazy routers.
     assert "/lastfm/analytics/overview" in api.app.openapi()["paths"]
     assert "/lastfm/analytics/tags/refresh" in api.app.openapi()["paths"]
@@ -100,6 +100,7 @@ def main() -> int:
     assert "/lastfm/analytics/quilt/prefetch" in api.app.openapi()["paths"]
     assert "/lastfm/analytics/scrobble-map" in api.app.openapi()["paths"]
     assert "/lastfm/analytics/library/candidates" in api.app.openapi()["paths"]
+    assert "/library-mirrors/download" in api.app.openapi()["paths"]
     assert "/lastfm/analytics/playlist-preview" in api.app.openapi()["paths"]
     assert "/lastfm/analytics/playlist-preview/csv" in api.app.openapi()["paths"]
     assert "/lastfm/analytics/playlist-export/plans" in api.app.openapi()["paths"]
@@ -110,7 +111,7 @@ def main() -> int:
     assert "/lastfm/analytics/sessions/{first_ms}/records" in api.app.openapi()["paths"]
     from spotify_manager import web
 
-    assert len(api.app.routes) == 150  # Web adds eleven shell, asset and Genre routes.
+    assert len(api.app.routes) == 151  # Web adds eleven shell, asset and Genre routes.
     assert vars(web)["app"] is api.app
     _check_web_assets(site)
     _check_module_origins(site)

@@ -451,16 +451,17 @@ def test_library_mirror_status_reports_server_timestamps(
     assert datetime.fromisoformat(files[3]["updated_at"]).tzinfo is not None
 
 
-def test_library_mirror_status_prefers_durable_manifest(
+def test_library_mirror_status_uses_working_spotify_and_published_lastfm(
     client: TestClient,
     monkeypatch: pytest.MonkeyPatch,
+    tmp_path: Path,
 ) -> None:
     class DurableData:
         def statuses(self):
             return (
                 ArtifactStatus(
-                    name="albums",
-                    filename="albums_total_new.json",
+                    name="scrobbles",
+                    filename="lastfmstats-man-et-arms.json",
                     exists=True,
                     updated_at="2026-08-24T12:00:00+00:00",
                     size_bytes=2,
@@ -471,18 +472,21 @@ def test_library_mirror_status_prefers_durable_manifest(
             )
 
     monkeypatch.setattr(http_jobs, "get_library_data_service", DurableData)
+    albums = tmp_path / "albums_total_new.json"
+    lastfm = tmp_path / "lastfmstats-man-et-arms.json"
+    albums.write_text("[]")
+    monkeypatch.setattr(http_jobs, "LIBRARY_MIRROR_FILE_PATHS", (albums, lastfm))
 
     response = client.get("/library-mirrors/status")
 
     assert response.status_code == 200
-    assert response.json() == {
-        "files": [
-            {
-                "filename": "albums_total_new.json",
-                "exists": True,
-                "updated_at": "2026-08-24T12:00:00+00:00",
-            }
-        ]
+    spotify, history = response.json()["files"]
+    assert spotify["filename"] == "albums_total_new.json"
+    assert spotify["exists"] is True
+    assert history == {
+        "filename": "lastfmstats-man-et-arms.json",
+        "exists": True,
+        "updated_at": "2026-08-24T12:00:00+00:00",
     }
 
 
@@ -2968,6 +2972,10 @@ def test_live_mirror_refresh_endpoint_skips_artist_progress(
 
     calls = []
     scenario = LiveMirrorRefreshEndpointSkipsArtistProgressScenario(calls=calls)
+    paths = api.library_analysis.DEFAULT_LIVE_MIRROR_PATHS
+    paths.files_dir.mkdir(parents=True, exist_ok=True)
+    paths.albums_total.write_text("[]")
+    paths.liked_tracks_total.write_text("[]")
     monkeypatch.setattr(
         api.library_analysis,
         "refresh_live_library_mirrors_routine",
@@ -3017,6 +3025,14 @@ def test_independent_live_mirror_refresh_endpoint(
 
     calls = []
     scenario = IndependentLiveMirrorRefreshEndpointScenario(calls=calls)
+    paths = api.library_analysis.DEFAULT_LIVE_MIRROR_PATHS
+    paths.files_dir.mkdir(parents=True, exist_ok=True)
+    output = {
+        "albums": paths.albums_total,
+        "tracks": paths.liked_tracks_total,
+        "artists": paths.artists_total,
+    }
+    output[resource].write_text("[]")
     monkeypatch.setattr(
         api.library_analysis,
         "refresh_live_library_resource_routine",

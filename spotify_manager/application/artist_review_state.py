@@ -18,6 +18,8 @@ def apply_review_event(state: ArtistReviewState, event: dict[str, object]) -> No
         state.pending_unfollows[identity] = event
     elif name == "queue_move_planned":
         state.pending_queue_moves[identity] = event
+    elif name == "unfollow_cancelled_live_like":
+        state.pending_unfollows.pop(identity, None)
     elif name == "artist_completed":
         state.completed_artist_ids.add(identity)
         state.pending_unfollows.pop(identity, None)

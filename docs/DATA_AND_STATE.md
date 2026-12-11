@@ -60,7 +60,15 @@ backup before replacing the canonical Last.fm file.
 | `files/artists_total.json` | Followed Spotify artists. |
 | `files/stats_history.json` | Dated counts and growth history derived from the mirror set. |
 
-The web **Data signal board** refreshes albums, tracks, and artists independently.
+The web **Data signal board** refreshes the working copies of albums, tracks,
+and artists independently. It shows working-copy timestamps for Spotify and
+the published scrobble timestamp for Last.fm. Scheduled refreshes publish
+Last.fm scrobble history.
+
+**Download Spotify mirrors** returns these three working files and a manifest
+with their timestamps and checksums. The attachment uses existing copies and
+requires the Cockpit password. Save it on your own storage before a Space
+rebuild if you want to preserve the current working versions.
 Albums and tracks default to an incremental recent refresh: new items are merged
 without removing older mirror entries. Artists still require a cursor walk, but
 recent mode avoids extra reconciliation passes. Use full mode occasionally to
@@ -70,11 +78,15 @@ Some routines perform their own focused live verification. For example,
 no-discovery New Wine uses mirror ids as candidates but checks liked tracks and
 saved albums through Spotify before qualifying an artist. Palace of Memory
 performs a complete saved-album refresh before selecting its alphabetical half.
+Explorer and other readers that require current collections reuse a complete
+local sync for up to six hours. The first reader after a fresh start or after
+that window rebuilds the collections it needs. Review Artists also checks
+current Spotify liked-track credits immediately before applying unfollows.
 
 ### Shared canonical-file persistence
 
-`LibraryDataService` is the only production interface that hydrates or
-publishes the four managed files. Its Hub adapter stores a small `manifest.json`
+`LibraryDataService` hydrates the retained snapshots and publishes the Last.fm
+artifact. Its Hub adapter stores a small `manifest.json`
 and gzip-compressed blobs in the private dataset
 `cyborg-nomade/spotify-manager-data`. The manifest records each uncompressed
 file's SHA-256 checksum, size, update timestamp, and source.
@@ -83,8 +95,9 @@ The service downloads at an immutable dataset revision, verifies decompressed
 size and checksum, validates the expected JSON shape, and atomically replaces
 the working path. Publication commits the compressed artifact and updated
 manifest together using the previous Hub revision as an optimistic guard.
-Writes to different artifacts can rebase safely; a stale write to the same
-artifact is rejected.
+The Hub adapter accepts new publications for scrobble history. Each scrobble
+commit carries forward the existing Spotify manifest entries. A stale write to
+scrobble history is rejected.
 
 The Last.fm **Download** action exports the published scrobble artifact through
 the same revision-aware service into a request-owned temporary file. It verifies
@@ -259,15 +272,15 @@ read-only.
 
 ### Local execution
 
-The CLI and local web app use the same Hub-backed state and library-data
-services as production. Routine state and the four canonical data files are
-therefore shared with the HF web app. Other logs, caches, derived files, and
-local backups remain in the working tree.
+The CLI and local web app use the same Hub-backed routine state and Last.fm
+history as production. Spotify working copies, logs, caches, derived files,
+and local backups remain in each working directory.
 
 ### Hugging Face execution
 
 The Space reads and writes the private state and library-data datasets.
-Container rebuilds do not roll back routine state or the four canonical files.
+Container replacements preserve routine state and published Last.fm history.
+Spotify working copies are rebuilt when first needed.
 Code deployment must not upload replacement durable documents into either
 dataset. The configured tokens must have read/write access to both datasets.
 
@@ -277,7 +290,8 @@ state remains available in Hub commit history.
 
 Container-local logs, caches, backups, analysis staging, and unmanaged files
 remain ephemeral. Deployment snapshots remain important for those data
-families, but no longer for routine state or the four canonical artifacts.
+families. The datasets retain routine state, Last.fm history, and earlier Spotify
+snapshots.
 
 ## Recovery playbook
 

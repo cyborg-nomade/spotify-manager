@@ -3,6 +3,9 @@
 import hashlib
 import json
 import re
+from datetime import UTC
+from datetime import datetime
+from os import fstat
 from pathlib import Path
 from tempfile import TemporaryDirectory
 from typing import Literal
@@ -14,6 +17,7 @@ from spotify_manager.core.library_data.models import LibraryDataConflictError
 from spotify_manager.core.library_data.models import LibraryDataError
 from spotify_manager.core.library_data.models import LibraryDataSnapshot
 from spotify_manager.core.library_data.models import artifact_metadata
+from spotify_manager.core.library_data.models import payload_sha256
 from spotify_manager.core.library_data.service import LibraryDataService
 from spotify_manager.domain.listening_library_values import LibraryCatalog
 from spotify_manager.domain.listening_library_values import LibraryEntry
@@ -50,7 +54,11 @@ def _entry(raw: object, kind: EntityKind) -> LibraryEntry:
 
 
 def _decode(path: Path, kind: EntityKind) -> tuple[LibraryEntry, ...]:
-    raw: object = json.loads(path.read_bytes())
+    return _decode_collection(path.read_bytes(), kind)
+
+
+def _decode_collection(payload: bytes, kind: EntityKind) -> tuple[LibraryEntry, ...]:
+    raw: object = json.loads(payload)
     if not isinstance(raw, list):
         raise ValueError("A collection publication must be a list.")
     entries = {}
@@ -96,6 +104,9 @@ class LibraryPublications:
         """Bind the existing publication reader and a bounded decoded-source cache."""
         self._service = service
         self._cache: dict[EntityKind, tuple[str, tuple[LibraryEntry, ...]]] = {}
+
+    async def prepare(self) -> None:
+        """Use the already published collections supplied by this reader."""
 
     def read(self) -> LibraryCatalog:
         """Acquire three collections from one manifest and expose partial coverage.
@@ -147,3 +158,72 @@ class LibraryPublications:
         count = len({item.uri for item in entries})
         self._cache[kind] = metadata.sha256, entries
         return _source(kind, metadata, "ready", count), entries
+
+
+class WorkingLibraryCollections:
+    """Build immutable Explorer generations from accepted Space-local files."""
+
+    def __init__(self, paths: dict[ArtifactName, Path]) -> None:
+        """Bind the working path for each Spotify collection."""
+        self._paths = paths
+        self._cache: dict[EntityKind, tuple[str, tuple[LibraryEntry, ...]]] = {}
+
+    async def prepare(self) -> None:
+        """Use the accepted files already supplied to the reader."""
+
+    def read(self) -> LibraryCatalog:
+        """Read complete working copies and identify the generation by its bytes."""
+        sources = []
+        entries: list[LibraryEntry] = []
+        for name, kind in COLLECTIONS:
+            source, collection = self._available_collection(self._paths[name], kind)
+            sources.append(source)
+            entries.extend(collection)
+        identities = [(source.state, source.sha256) for source in sources]
+        revision = payload_sha256(json.dumps(identities).encode())
+        return LibraryCatalog(
+            f"l1-{revision}", revision, tuple(sources), tuple(entries)
+        )
+
+    def _available_collection(
+        self, path: Path, kind: EntityKind
+    ) -> tuple[MirrorSource, tuple[LibraryEntry, ...]]:
+        try:
+            return self._collection(path, kind)
+        except FileNotFoundError:
+            return (
+                MirrorSource(
+                    kind, "missing", None, None, None, 0, "No local collection."
+                ),
+                (),
+            )
+        except OSError, ValueError:
+            return (
+                MirrorSource(
+                    kind, "error", None, None, None, 0, "Local collection unavailable."
+                ),
+                (),
+            )
+
+    def _collection(
+        self, path: Path, kind: EntityKind
+    ) -> tuple[MirrorSource, tuple[LibraryEntry, ...]]:
+        with path.open("rb") as file:
+            payload = file.read()
+            updated = datetime.fromtimestamp(fstat(file.fileno()).st_mtime, UTC)
+        checksum = payload_sha256(payload)
+        cached = self._cache.get(kind)
+        if cached is None or cached[0] != checksum:
+            cached = checksum, _decode_collection(payload, kind)
+            self._cache[kind] = cached
+        count = len({item.uri for item in cached[1]})
+        source = MirrorSource(
+            kind,
+            "ready",
+            updated.isoformat(),
+            checksum,
+            "Spotify working copy",
+            count,
+            "Complete local collection checked.",
+        )
+        return source, cached[1]

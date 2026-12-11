@@ -919,14 +919,14 @@ def library_data_push_command(
         typer.Option(
             "--artifact",
             "-a",
-            help="Push albums, tracks, artists, or scrobbles; repeat as needed.",
+            help="Publish Last.fm history (scrobbles).",
         ),
     ] = None,
     yes: bool = typer.Option(
         False, "--yes", "-y", help="Publish without confirmation."
     ),
 ) -> None:
-    """Publish canonical working files to the shared dataset."""
+    """Publish Last.fm scrobble history to the shared dataset."""
     return run_cli(_library_data_cli()._run_library_data_push(artifact, yes))
 
 

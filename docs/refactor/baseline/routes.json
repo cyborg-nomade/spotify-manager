@@ -1474,6 +1474,19 @@
   },
   {
     "declared_status_code": null,
+    "handler": "spotify_manager.api.download_spotify_mirrors",
+    "include_in_schema": true,
+    "methods": [
+      "GET"
+    ],
+    "name": "download_spotify_mirrors",
+    "path": "/library-mirrors/download",
+    "response_model": null,
+    "source_line": 2270,
+    "surface": "api"
+  },
+  {
+    "declared_status_code": null,
     "handler": "spotify_manager.api.download_scrobble_history",
     "include_in_schema": true,
     "methods": [

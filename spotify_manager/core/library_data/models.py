@@ -15,6 +15,7 @@ from typing import Literal
 
 LIBRARY_DATA_SCHEMA_VERSION = 1
 ArtifactName = Literal["albums", "tracks", "artists", "scrobbles"]
+SCROBBLES_ARTIFACT: ArtifactName = "scrobbles"
 ALL_ARTIFACTS: tuple[ArtifactName, ...] = (
     "albums",
     "tracks",
@@ -48,6 +49,21 @@ class LibraryDataConfigurationError(LibraryDataError):
 
 class LibraryDataIntegrityError(LibraryDataError):
     """Raised when downloaded bytes do not match their manifest."""
+
+
+def require_library_publication(name: ArtifactName) -> None:
+    """Allow publication of Last.fm history to the shared library dataset.
+
+    Args:
+        name: Canonical artifact selected for publication.
+
+    Raises:
+        LibraryDataConfigurationError: Spotify mirror publication is paused.
+    """
+    if name != SCROBBLES_ARTIFACT:
+        raise LibraryDataConfigurationError(
+            "Spotify mirror publication is paused. Only scrobbles can be published."
+        )
 
 
 @dataclass(frozen=True)

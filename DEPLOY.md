@@ -63,8 +63,7 @@ hf repos create cyborg-nomade/spotify-manager-data \
 
 The state dataset contains exactly one application-owned file, `state.json`.
 The library-data dataset contains `manifest.json` and compressed artifacts.
-Seed the latter from reviewed canonical files before enabling automatic
-publication:
+Seed the Last.fm artifact before enabling automatic publication:
 
 ```console
 just library-data-push --yes
@@ -152,30 +151,25 @@ Changing a secret restarts the Space, but routine state remains in the dataset.
 Monday-Saturday at 00:17 Europe/Berlin and a Full run Sunday at 00:37.
 Earlier probes compensate for GitHub delays and exit unless they arrive within
 22:00-05:00 Berlin. The client uses the same timezone for its hard 05:00 deadline.
-All four sources follow the selected Recent/Full mode. It runs these jobs
-sequentially:
-
-1. update Last.fm scrobble history;
-2. refresh the incremental albums mirror;
-3. refresh the incremental liked-tracks mirror; and
-4. refresh the incremental artists mirror.
+The schedule starts one Last.fm history job in the selected Recent or Full mode.
+Spotify mirror syncs and routine updates use Space-local working files. Explorer
+and routines that need current collections rebuild missing or expired working
+copies on demand. A completed full sync is reused for six hours and a fresh
+container checks Spotify as soon as a reader needs the files.
 
 The odd start minute avoids GitHub's busiest scheduling boundary. The workflow
 reconnects to an existing matching job after overlap, retries Space wake-up and
-gateway failures, and resumes available analysis checkpoints. Spotify mirror
-refreshes wait for reported rate-limit cooldowns and retry automatically, including
-repeated limits. The waiting job remains active and cancellable; the browser can
-reconnect after a reload. If Spotify omits a usable deadline, retries back off
-from one to 15 minutes. At the maintenance deadline the workflow requests
-cancellation at the next durable
-boundary. GitHub's `workflow_dispatch` entry provides a manual Run workflow
-button without changing the schedule; select `check_only` to verify access and
-all four durable artifacts without starting a refresh.
+gateway failures, and requests cancellation at the next durable boundary when
+the maintenance window closes. GitHub's `workflow_dispatch` entry provides a
+manual Run workflow button. Select `check_only` to verify access and durable
+Last.fm history without starting a refresh.
 
-Analysis checkpoints remain container-local. A Space rebuild can reset partial
-scan progress; the last published durable mirror is preserved until the next
-complete refresh publishes its result. Other routines retain their existing
-rate-limit policies.
+Manual Spotify mirror syncs wait for reported rate-limit cooldowns and retry
+automatically. If Spotify omits a usable deadline, retries back off from one to
+15 minutes. A waiting job stays cancellable and the browser can reconnect
+after a reload. Analysis checkpoints and mirror copies are local to the container.
+Space startup restores published Last.fm history. The first Spotify collection
+reader rebuilds the working files after a container replacement.
 
 ## Deploying an update
 
@@ -350,11 +344,10 @@ login, but does not change Space secrets.
 
 ### Weekly and New Year history rebuilds
 
-The nightly automation client's weekly Full run requests a complete Last.fm API
-rebuild together with the three Spotify rebuilds. Manual `full_rebuild` dispatches
-do the same. January 1 (Europe/Berlin) additionally forces a Last.fm rebuild
-independently of Spotify mode and bypasses the generic artifact-freshness shortcut.
-Ordinary scheduled runs retain their all-artifact duplicate-trigger check.
+The weekly Full run and manual `full_rebuild` dispatches request a complete
+Last.fm rebuild. January 1 (Europe/Berlin) additionally forces a Last.fm rebuild
+and bypasses the freshness shortcut. Ordinary scheduled runs check the
+published scrobble timestamp before starting a duplicate job.
 The client also waits for an incompatible
 incremental/dry-run history job rather than treating that job as the rebuild.
 Deploy the new API code before activating the updated Actions client. The

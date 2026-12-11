@@ -4,8 +4,10 @@ from pathlib import Path
 
 import pytest
 
+from spotify_manager.bootstrap import library_data
 from spotify_manager.bootstrap.library_data import configured_library_store
 from spotify_manager.core.library_data import LibraryDataConfigurationError
+from spotify_manager.core.library_data.models import ArtifactName
 from spotify_manager.core.library_data.runtime import get_library_data_service
 from spotify_manager.core.library_data.runtime import hydrate_runtime_library_data
 from spotify_manager.core.library_data.runtime import publish_managed_path
@@ -69,6 +71,20 @@ def test_runtime_ignores_unmanaged_path(tmp_path: Path) -> None:
         tmp_path: Isolated working directory.
     """
     assert publish_managed_path(tmp_path / "other.json", source="test") is False
+
+
+@pytest.mark.parametrize("name", ["albums", "tracks", "artists"])
+def test_routine_spotify_update_stays_local(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, name: ArtifactName
+) -> None:
+    """Keep accepted working bytes in place without touching the publication store."""
+    working = tmp_path / "mirror.json"
+    working.write_text("[]")
+    monkeypatch.setitem(library_data._PATH_TO_ARTIFACT, working.resolve(), name)
+    assert publish_managed_path(working, source="routine") is False
+    assert working.read_text() == "[]"
+    snapshot = get_library_data_service().snapshot()
+    assert snapshot.document["artifacts"] == {}
 
 
 def test_non_strict_hydration_keeps_fallbacks(monkeypatch: pytest.MonkeyPatch) -> None:

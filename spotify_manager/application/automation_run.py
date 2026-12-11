@@ -10,7 +10,6 @@ from spotify_manager.application.automation_values import ACTIVE_STATUSES
 from spotify_manager.application.automation_values import BLOCKED_RETRY_SECONDS
 from spotify_manager.application.automation_values import DURABLE_ARTIFACT_FILENAMES
 from spotify_manager.application.automation_values import FULL_REBUILD_JOBS
-from spotify_manager.application.automation_values import JOBS
 from spotify_manager.application.automation_values import POLL_SECONDS
 from spotify_manager.application.automation_values import REQUEST_RETRY_SECONDS
 from spotify_manager.application.automation_values import ApiError
@@ -452,7 +451,7 @@ def connection_check(client: SpaceAccess, emit: Messages) -> int:
         "no count check requested."
     )
     emit.echo(
-        "Automation authentication, shared state, and all four artifacts are healthy."
+        "Automation authentication, shared state, and Last.fm history are healthy."
     )
     emit.echo(f"No active jobs across {len(paths)} routine endpoints.")
     return 0
@@ -460,13 +459,16 @@ def connection_check(client: SpaceAccess, emit: Messages) -> int:
 
 def _check_artifacts(payload: object) -> None:
     files = payload.get("files") if isinstance(payload, dict) else None
-    if not isinstance(files, list) or len(files) != len(JOBS):
+    if not isinstance(files, list):
         raise AutomationError("The durable library-data status is incomplete.")
-    missing = []
+    available = set()
     for item in files:
         if not isinstance(item, dict) or not item.get("exists"):
-            # Preserve original native .get failure on non-object rows.
-            missing.append(str(item.get("filename") or "unknown"))
+            continue
+        filename = item.get("filename")
+        if isinstance(filename, str):
+            available.add(filename)
+    missing = sorted(DURABLE_ARTIFACT_FILENAMES - available)
     if missing:
         raise AutomationError("Durable artifacts are missing: " + ", ".join(missing))
 

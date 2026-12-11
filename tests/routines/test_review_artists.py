@@ -4,6 +4,8 @@ import json
 from dataclasses import dataclass
 from pathlib import Path
 
+import pytest
+
 from spotify_manager.models.stats import AlbumsStats
 from spotify_manager.models.stats import ArtistsStats
 from spotify_manager.models.stats import StatsReport
@@ -138,6 +140,7 @@ class FakeSpotify:
         self.playlist_delete_calls: list[tuple[str, dict]] = []
         self.artist_album_calls: list[tuple[str, int, int]] = []
         self.album_track_calls: list[str] = []
+        self.saved_tracks: list[dict[str, object]] = []
 
     def set_search(
         self,
@@ -170,6 +173,18 @@ class FakeSpotify:
             "items": items,
             "next": "next" if offset + len(items) < len(tracks) else None,
             "total": len(tracks),
+        }
+
+    async def current_user_saved_tracks(
+        self, limit: int = 20, offset: int = 0, market: str | None = None
+    ) -> dict[str, object]:
+        """Read the selected page of the live synthetic saved-track library."""
+        items = self.saved_tracks[offset : offset + limit]
+        return {
+            "items": items,
+            "offset": offset,
+            "total": len(self.saved_tracks),
+            "next": "next" if offset + len(items) < len(self.saved_tracks) else None,
         }
 
     async def _post(self, path: str, payload: dict) -> dict:
@@ -563,6 +578,52 @@ async def test_pending_unfollow_is_finished_before_new_catalog_work(
     assert sp.library_delete_calls == [
         ("me/library", {"uris": "spotify:artist:pending"})
     ]
+
+
+@pytest.mark.parametrize("previously_planned", [False, True])
+async def test_live_co_credit_prevents_new_or_pending_unfollow(
+    tmp_path: Path, previously_planned: bool
+) -> None:
+    """Keep the artist when a live like is missing from the working mirror."""
+    item = artist("protected")
+    paths = prepare_paths(tmp_path, [item])
+    if previously_planned:
+        paths.log.write_text(
+            json.dumps({"event": "unfollow_planned", "artist_id": item.spotify_id})
+            + "\n"
+        )
+    sp = FakeSpotify()
+    for index in range(50):
+        track = {"uri": f"spotify:track:other-{index}", "artists": [{"id": "other"}]}
+        sp.saved_tracks.append({"track": track})
+    sp.saved_tracks.append(
+        {
+            "track": {
+                "uri": "spotify:track:duet",
+                "artists": [
+                    {"id": "other"},
+                    {"id": item.spotify_id},
+                ],
+            }
+        }
+    )
+    summary = await run_review(sp, paths)
+    assert summary.unfollowed == 0
+    assert sp.library_delete_calls == []
+    assert "unfollow_cancelled_live_like" in paths.log.read_text()
+
+
+async def test_unverifiable_likes_leave_the_unfollow_pending(tmp_path: Path) -> None:
+    """A missing live track must not be interpreted as evidence of zero likes."""
+    item = artist("unknown")
+    paths = prepare_paths(tmp_path, [item])
+    sp = FakeSpotify()
+    sp.saved_tracks = [{"track": None}]
+    with pytest.raises(review_artists.ArtistReviewError, match="complete Spotify"):
+        await run_review(sp, paths)
+    assert sp.library_delete_calls == []
+    assert "unfollow_planned" in paths.log.read_text()
+    assert "auto_unfollow" not in paths.log.read_text()
 
 
 async def test_pending_queue_move_finishes_without_adding_a_duplicate(
