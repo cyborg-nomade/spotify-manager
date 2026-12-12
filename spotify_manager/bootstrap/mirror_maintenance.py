@@ -21,6 +21,7 @@ from spotify_manager.domain.library_analysis_values import LibraryAnalysisCancel
 from spotify_manager.domain.library_analysis_values import LibrarySyncError
 from spotify_manager.infrastructure.async_signal import AsyncSignal
 from spotify_manager.infrastructure.mirror_refresh_slot import MirrorRefreshSlot
+from spotify_manager.infrastructure.mirror_refresh_slot import MirrorRetryWait
 from spotify_manager.infrastructure.spotify.retry import SpotifyRateLimitError
 from spotify_manager.interfaces.operations.analyse_library import (
     DEFAULT_LIVE_MIRROR_PATHS,
@@ -28,7 +29,6 @@ from spotify_manager.interfaces.operations.analyse_library import (
 from spotify_manager.interfaces.operations.analyse_library import (
     refresh_live_library_resource_routine,
 )
-from spotify_manager.interfaces.operations.fresh_mirrors import MirrorRetryWait
 
 
 type MaintainedMirror = Literal["albums", "tracks"]

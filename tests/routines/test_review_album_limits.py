@@ -177,6 +177,8 @@ class FakeSpotify:
         self.follow_check_attempts: list[list[str]] = []
         self.followed: list[list[str]] = []
         self.album_metadata_calls: list[str] = []
+        self.saved_album_checks: list[list[str]] = []
+        self.saved_album_statuses: list[object] = [True]
         self.saved_track_checks: list[list[str]] = []
         self.rate_limit_on_delete = rate_limit_on_delete
         self.rate_limit_on_follow_check = rate_limit_on_follow_check
@@ -241,6 +243,20 @@ class FakeSpotify:
         self.saved_track_checks.append(list(tracks))
         return [track in self.saved_tracks for track in tracks]
 
+    async def current_user_saved_albums_contains(
+        self, albums: list[str]
+    ) -> list[object]:
+        """Return the configured saved-album observation.
+
+        Args:
+            albums: Album identifiers sent to the membership endpoint.
+
+        Returns:
+            The configured raw membership response.
+        """
+        self.saved_album_checks.append(list(albums))
+        return self.saved_album_statuses
+
     async def current_user_saved_albums_delete(self, albums):
         if self.rate_limit_on_delete:
             raise SpotifyException(
@@ -297,6 +313,7 @@ async def test_review_removes_album_from_spotify_and_total_file(
     )
 
     assert sp.deleted == [["alb1"]]
+    assert sp.saved_album_checks == [["alb1"]]
     assert sp.follow_checks == [["art1"]]
     assert sp.followed == [["art1"]]
     assert sp.album_metadata_calls == []
@@ -309,6 +326,34 @@ async def test_review_removes_album_from_spotify_and_total_file(
     assert log_entry["live_liked_tracks"] == 1
     assert log_entry["total_tracks"] == 2
     assert any(line == "Removed: OK Computer - Radiohead" for line in output)
+
+
+@pytest.mark.parametrize(
+    ("statuses", "reason"),
+    [
+        ([False], "already unsaved"),
+        ([], "could not verify saved status"),
+        ([1], "could not verify saved status"),
+    ],
+)
+def test_review_does_not_act_on_unverified_saved_album(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path, statuses: list[object], reason: str
+) -> None:
+    """A stale or unverified candidate never reaches a follow or removal."""
+    sp = FakeSpotify()
+    sp.saved_album_statuses = statuses
+    log_path = tmp_path / "removed.jsonl"
+    output: list[str] = []
+    monkeypatch.setattr(
+        file_boundaries, "load_total_albums_new_file", Mock(return_value=[_album()])
+    )
+    monkeypatch.setattr(file_boundaries, "load_your_library_file", _library)
+    review_album_limits.review_album_limits(
+        sp, action_reader=Answer("r"), echo=MessageList(output), log_path=log_path
+    )
+    assert sp.saved_album_checks == [["alb1"]]
+    assert not sp.follow_checks and not sp.deleted and not log_path.exists()
+    assert any(reason in line for line in output)
 
 
 async def test_review_auto_removes_album_with_zero_live_liked_tracks(

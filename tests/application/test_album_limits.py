@@ -51,6 +51,7 @@ class MemoryReview:
         previous: Whether the record has a prior keep decision.
         fail: Boundary at which to interrupt execution.
         empty: Whether the loaded review input is empty.
+        saved_status: The current candidate's live membership response.
     """
 
     assessment: AlbumEvaluation = field(default_factory=_evaluation)
@@ -59,6 +60,7 @@ class MemoryReview:
     previous: bool = False
     fail: str | None = None
     empty: bool = False
+    saved_status: bool | None = True
     events: list[str] = field(default_factory=list, init=False)
     final: ReviewCounts | None = field(default=None, init=False)
 
@@ -87,6 +89,17 @@ class MemoryReview:
         """
         self._effect("previous")
         return self.previous
+
+    async def saved(self, album: YourLibraryAlbum) -> bool | None:
+        """Return the configured saved status for the current candidate.
+
+        Args:
+            album: Candidate from the local list.
+
+        Returns:
+            Saved status, or None for an incomplete response.
+        """
+        return self.saved_status
 
     async def follow_artist(self, album: YourLibraryAlbum) -> bool:
         """Simulate a completed artist follow.

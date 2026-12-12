@@ -9,7 +9,15 @@ from spotify_manager.models.your_library import YourLibraryAlbum
 
 
 type ReviewOutcome = Literal[
-    "previously kept", "keep", "auto-removed", "quit", "kept anyway", "skip", "removed"
+    "previously kept",
+    "keep",
+    "auto-removed",
+    "quit",
+    "kept anyway",
+    "skip",
+    "removed",
+    "unsaved",
+    "saved status unavailable",
 ]
 
 
@@ -48,6 +56,16 @@ class AlbumReviewLibrary(Protocol):
 
         Returns:
             Whether a prior user choice bypasses this review.
+        """
+
+    async def saved(self, album: YourLibraryAlbum) -> bool | None:
+        """Check candidate membership in Spotify before running any album effects.
+
+        Args:
+            album: Candidate from the local album copy.
+
+        Returns:
+            Current saved status, or None when Spotify's response is incomplete.
         """
 
     async def follow_artist(self, album: YourLibraryAlbum) -> bool:
@@ -230,6 +248,13 @@ async def _review_one(
     if library.previously_kept(album):
         interaction.outcome("previously kept", album, None, position, total)
         return "previously kept"
+    saved = await library.saved(album)
+    if saved is not True:
+        skipped: ReviewOutcome = (
+            "unsaved" if saved is False else "saved status unavailable"
+        )
+        interaction.outcome(skipped, album, None, position, total)
+        return skipped
     counts.followed += int(await library.follow_artist(album))
     evaluation = await library.evaluate(album)
     if evaluation.decision == "keep":
