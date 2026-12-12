@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import json
 import logging
 import os
 from collections.abc import Mapping
@@ -14,6 +15,8 @@ from spotify_manager.core.library_data.models import SCROBBLES_ARTIFACT
 from spotify_manager.core.library_data.models import ArtifactName
 from spotify_manager.core.library_data.models import LibraryDataConfigurationError
 from spotify_manager.core.library_data.models import LibraryDataError
+from spotify_manager.core.library_data.models import artifact_metadata
+from spotify_manager.core.library_data.models import payload_sha256
 from spotify_manager.core.library_data.service import ArtifactStatus
 from spotify_manager.core.library_data.service import LibraryDataService
 from spotify_manager.infrastructure.huggingface.library_data_store import (
@@ -188,6 +191,33 @@ def hydrate_runtime_scrobbles() -> None:
         get_library_data_service().hydrate(SCROBBLES_ARTIFACT)
     except LibraryDataError:
         _logger.warning("Could not hydrate durable Last.fm history.", exc_info=True)
+
+
+def seed_packaged_liked_tracks() -> None:
+    """Replace the packaged liked-track starter with an approved retained copy."""
+    path = DEFAULT_ARTIFACT_PATHS["tracks"]
+    seed_path = path.with_name("liked_tracks_seed.json")
+    if not seed_path.is_file():
+        return
+    try:
+        seed = json.loads(seed_path.read_bytes())
+        if not isinstance(seed, dict) or seed.get("packaged") != payload_sha256(
+            path.read_bytes()
+        ):
+            return
+        service = get_library_data_service()
+        snapshot = service.snapshot()
+        metadata = artifact_metadata(snapshot.document, "tracks")
+        if metadata is not None and seed.get("retained") == metadata.sha256:
+            service.hydrate("tracks", snapshot=snapshot)
+        else:
+            _logger.warning(
+                "The retained liked-track seed no longer matches the manifest."
+            )
+    except LibraryDataError, OSError, ValueError:
+        _logger.warning(
+            "Could not restore the retained liked-track seed.", exc_info=True
+        )
 
 
 def _fallback_statuses() -> tuple[ArtifactStatus, ...]:

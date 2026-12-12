@@ -41,6 +41,7 @@ from spotify_manager.application.ports.runtime import Messages
 from spotify_manager.application.ports.spotify_client import SpotifyClient as Spotify
 from spotify_manager.bootstrap.clients import LastFmCredentials
 from spotify_manager.bootstrap.execution import ExecutionRuntime
+from spotify_manager.bootstrap.execution import bound_execution
 from spotify_manager.bootstrap.execution import current_execution
 from spotify_manager.bootstrap.listening_covers import listening_cover_enrichment
 from spotify_manager.bootstrap.listening_explorer import listening_album_tracklists
@@ -1079,14 +1080,13 @@ async def _run_new_wine_job(
     no_discovery: bool,
     choose_album_endpoints: bool = False,
     force_no_discovery: bool = False,
-    *,
-    maintenance: MirrorMaintenance | None = None,
 ) -> None:
     """Execute one interactive New Wine flush as a reconnectable web job."""
+    runtime = bound_execution()
     await NewWineWorker(
         job_id=job_id,
         spotify=spotify,
-        maintenance=maintenance,
+        maintenance=MirrorMaintenance(runtime) if runtime is not None else None,
         rate_limit_delay=DEFAULT_SPOTIFY_RATE_LIMIT_RETRY_SECONDS,
         context=_playlist_context(),
         options=NewWineOptions(
@@ -1746,8 +1746,7 @@ async def start_new_wine_job(
         )
         register_job(_blast_jobs, job_id, job)
         snapshot = _blast_job_snapshot(job)
-    runtime = current_execution()
-    runtime.jobs.start(
+    current_execution().jobs.start(
         (
             _run_new_wine_job(
                 job_id,
@@ -1759,7 +1758,6 @@ async def start_new_wine_job(
                 no_discovery,
                 choose_album_endpoints,
                 mode.forced,
-                maintenance=MirrorMaintenance(runtime),
             )
         ),
         job.cancel_event,

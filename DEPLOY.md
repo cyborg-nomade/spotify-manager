@@ -221,6 +221,13 @@ palace_of_memory_album_backups/
 Routine `*_state.json` and `*_decisions.json` files are legacy migration inputs,
 not production state overlays. Never use them to replace the dataset.
 
+For a release with a newer verified retained liked-track copy, the Space commit
+can include `spotify_manager/files/liked_tracks_seed.json` with the `packaged`
+and `retained` SHA-256 values. On startup, the app replaces an exact match for
+the packaged starter with the matching retained artifact. A changed working
+copy keeps its contents. The seed contains checksums and the restore reads from
+the existing private dataset.
+
 ### 4. Upload an explicit code set
 
 The Space is an operational target containing personal data, so routine updates
