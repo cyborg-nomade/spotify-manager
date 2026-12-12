@@ -16,7 +16,6 @@ from spotify_manager.interfaces.operations import (
 from spotify_manager.interfaces.operations import (
     review_album_limits as review_album_limits,
 )
-from spotify_manager.interfaces.operations.fresh_mirrors import ensure_fresh_mirrors
 
 
 @dataclass(kw_only=True)
@@ -63,7 +62,6 @@ class RecoveryCLI:
                     )
                 )
                 client = await self.runtime.review_client()
-                await ensure_fresh_mirrors(client, ("albums", "artists"))
                 await recover_removed_albums.recover_removed_albums(
                     client,
                     echo=RecoverRemovedAlbumsInteraction(self),

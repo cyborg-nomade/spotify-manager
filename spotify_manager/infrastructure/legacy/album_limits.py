@@ -202,6 +202,29 @@ class LegacyAlbumReview:
 
         return has_persisted_keep_decision(album, self._session().decisions)
 
+    async def saved(self, album: YourLibraryAlbum) -> bool | None:
+        """Verify one local candidate using the live saved-album endpoint.
+
+        Args:
+            album: Candidate ready for review.
+
+        Returns:
+            The single live saved flag, or None for an incomplete response.
+        """
+        description = f"checking whether {album.album} is saved"
+        for attempt in self._attempts(description):
+            async with attempt:
+                response = await self.spotify.current_user_saved_albums_contains(
+                    [album.spotify_id]
+                )
+                break
+        else:
+            raise AssertionError("Retry scopes must include an attempt")
+        if not isinstance(response, list) or len(response) != 1:
+            return None
+        flag = response[0]
+        return flag if isinstance(flag, bool) else None
+
     async def follow_artist(self, album: YourLibraryAlbum) -> bool:
         """Retain follow, mirror, statistics, and retry boundaries.
 

@@ -1512,10 +1512,10 @@ when a name is ambiguous, paste the share link for the intended album.
 
 ### `review-album-limits`
 
-Interactively reviews albums below the keep threshold and removes approved
-candidates from Spotify and `albums_total_new.json`. Decisions and removals are
-logged and resumable. Zero-liked albums are removed automatically after a live
-liked-track check.
+Starts from `albums_total_new.json` and verifies that each candidate is still
+saved before reviewing it. Approved removals update Spotify and the local
+copy. Decisions and removals are logged and resumable. Zero-liked albums are
+removed automatically after a live liked-track check.
 
 ```console
 uv run spotify-manager review-album-limits --threshold 0.5
@@ -1527,7 +1527,7 @@ The command also accepts `--no-cache` and `--refresh-cache`.
 ### `recover-removed-albums`
 
 Audits the removal log for additional credited artists and future-dated
-releases. It follows missing credited artists and restores future releases.
+releases. It checks follow and save membership live for the records it acts on.
 Start with `--dry-run`; use `--limit` to process a small batch.
 
 ```console
@@ -1537,7 +1537,8 @@ just recover-removed-albums --dry-run --limit 25
 
 ### `review-artists`
 
-Reviews `artists_total.json`, unfollows eligible zero-liked artists, and places
+Reviews `artists_total.json`, uses the local liked tracks for candidate selection,
+unfollows eligible zero-liked artists, and places
 a selected track in the configured queue tier without moving artists that
 should remain in an existing tier. Before sending a new or pending unfollow,
 the routine scans Spotify's saved tracks for current artist credits. If the scan

@@ -18,7 +18,7 @@ from spotify_manager.bootstrap.execution import ExecutionRuntime
 from spotify_manager.bootstrap.mirror_maintenance import MirrorMaintenance
 from spotify_manager.infrastructure.async_signal import AsyncSignal
 from spotify_manager.infrastructure.mirror_refresh_slot import MirrorRefreshSlot
-from spotify_manager.interfaces.operations.fresh_mirrors import MirrorRetryWait
+from spotify_manager.infrastructure.mirror_refresh_slot import MirrorRetryWait
 
 
 def _saved_row(identity: str, second: int) -> dict[str, object]:

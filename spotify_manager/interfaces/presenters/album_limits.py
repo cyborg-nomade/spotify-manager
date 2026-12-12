@@ -164,6 +164,8 @@ def _outcome_message(
         "kept anyway": "Kept anyway",
         "skip": "Skipped",
         "removed": "Removed",
+        "unsaved": "Skipped (already unsaved)",
+        "saved status unavailable": "Skipped (could not verify saved status)",
     }
     return f"{prefixes[outcome]}: {label}"
 

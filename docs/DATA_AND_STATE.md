@@ -82,8 +82,11 @@ Explorer and New Wine's No Discovery refill use the last accepted working files
 while the web runtime refreshes albums and tracks independently. A short
 liked-track pass adds recent likes. Live membership checks prevent old
 unlikes in that file from qualifying a New Wine artist. The Explorer library
-views show each file's update timestamp. Review Artists checks current Spotify
-liked-track credits immediately before applying unfollows.
+views show each file's update timestamp. The CLI review routines open their
+working copies directly. Album Review checks whether each candidate is still
+saved before acting, and Recovery checks follow and save membership for its
+specific records. Review Artists checks current Spotify liked-track credits
+immediately before applying unfollows.
 
 ### Shared canonical-file persistence
 

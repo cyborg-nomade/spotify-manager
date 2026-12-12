@@ -3,6 +3,7 @@
 import asyncio
 import fcntl
 import time
+from dataclasses import dataclass
 from pathlib import Path
 from types import TracebackType
 from typing import Self
@@ -14,11 +15,35 @@ from spotify_manager.application.library_analysis_values import resource_config
 from spotify_manager.application.library_analysis_values import scoped_paths
 from spotify_manager.domain.library_analysis_values import LibraryAnalysisCancelledError
 from spotify_manager.domain.library_analysis_values import ResourceName
+from spotify_manager.infrastructure.async_signal import AsyncSignal
 from spotify_manager.infrastructure.cli_cancellation import check_cli_interruption
 
 
 _FRESH_FOR_SECONDS = 6 * 60 * 60
 _RECENT_LIKES_INTERVAL = 15 * 60
+
+
+@dataclass(frozen=True)
+class MirrorRetryWait:
+    """Wait for Spotify's cooldown with the background job's cancellation signal.
+
+    Args:
+        cancellation: Safe shutdown signal owned by the refresh job.
+    """
+
+    cancellation: AsyncSignal
+
+    async def sleep(self, seconds: float) -> None:
+        """Wait for Spotify's cooldown or exit when the job is stopped.
+
+        Args:
+            seconds: Delay set by Spotify or the retry policy.
+
+        Raises:
+            LibraryAnalysisCancelledError: The refresh received a stop request.
+        """
+        if await self.cancellation.wait(seconds):
+            raise LibraryAnalysisCancelledError("Mirror refresh was cancelled.")
 
 
 class MirrorRefreshSlot:

@@ -15,7 +15,6 @@ from spotify_manager.interfaces.cli.terminal import TerminalPrompt
 from spotify_manager.interfaces.operations import (
     review_album_limits as review_album_limits,
 )
-from spotify_manager.interfaces.operations.fresh_mirrors import ensure_fresh_mirrors
 
 
 @dataclass(kw_only=True)
@@ -101,7 +100,6 @@ class AlbumReviewCLI:
                     )
                 )
                 client = await self.runtime.review_client()
-                await ensure_fresh_mirrors(client, ("albums", "artists"))
                 await review_album_limits.review_album_limits(
                     client,
                     action_reader=ReviewAlbumLimitsInteraction(self),

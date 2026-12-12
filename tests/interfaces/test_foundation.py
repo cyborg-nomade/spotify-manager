@@ -13,7 +13,6 @@ from spotify_manager import main
 from spotify_manager.application.artist_follows import ArtistFollowOutcome
 from spotify_manager.application.artist_follows import ArtistPersistenceResult
 from spotify_manager.domain.library import AlbumArtist
-from spotify_manager.interfaces.operations import fresh_mirrors
 from spotify_manager.interfaces.operations import (
     recover_removed_albums as recovery_operations,
 )
@@ -30,7 +29,6 @@ from tests.characterization.test_recovery_traces import _files
 from tests.routines.test_recover_removed_albums import FakeSpotify as RecoverySpotify
 from tests.routines.test_review_album_limits import FakeSpotify as ReviewSpotify
 from tests.support.runtime_resources import MessageList
-from tests.support.spotify_mirrors import seed_completed_mirrors
 
 
 def _today(_value: date | None) -> date:
@@ -85,9 +83,6 @@ def test_review_cli_executes_follow_prompt_removal_and_publication(
         tmp_path: Synthetic mirror and history directory.
     """
     _review_files(monkeypatch, tmp_path)
-    seed_completed_mirrors(
-        fresh_mirrors.DEFAULT_LIVE_MIRROR_PATHS, ("albums", "artists")
-    )
     spotify = ReviewSpotify(saved_tracks={"t1"})
     monkeypatch.setattr(main, "_native_review_client", AsyncMock(return_value=spotify))
     result = CliRunner().invoke(
@@ -114,9 +109,6 @@ def test_recovery_cli_executes_original_result_and_effects(
         dry_run: Whether to preview remote writes.
     """
     _files(monkeypatch, tmp_path)
-    seed_completed_mirrors(
-        fresh_mirrors.DEFAULT_LIVE_MIRROR_PATHS, ("albums", "artists")
-    )
     recovery.REMOVED_ALBUMS_LOG_PATH.write_text(
         (tmp_path / "removed.jsonl").read_text()
     )

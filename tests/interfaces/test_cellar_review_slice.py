@@ -9,7 +9,7 @@ from typer.testing import CliRunner
 
 from spotify_manager import main
 from spotify_manager.core.state.runtime import reset_state_service
-from spotify_manager.interfaces.operations import fresh_mirrors
+from spotify_manager.interfaces.operations import analyse_library
 from spotify_manager.interfaces.requests.new_wine import NewWineStorage
 from tests.interfaces.test_new_wine_slice import _wait
 from tests.interfaces.test_new_wine_slice import wine_http as wine_http
@@ -41,7 +41,7 @@ def _seed(spotify: FakeSpotify) -> None:
     storage.albums_path.write_text(json.dumps(albums))
     storage.liked_tracks_path.write_text("[]")
     seed_completed_mirrors(
-        fresh_mirrors.DEFAULT_LIVE_MIRROR_PATHS, ("albums", "tracks")
+        analyse_library.DEFAULT_LIVE_MIRROR_PATHS, ("albums", "tracks")
     )
 
 
