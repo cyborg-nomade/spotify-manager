@@ -2,7 +2,9 @@
 
 
 def hydrate_library_data() -> None:
-    """Hydrate published Last.fm history while retaining Spotify working copies."""
+    """Restore published Last.fm history and an explicitly selected cold-start seed."""
     from spotify_manager.bootstrap.library_data import hydrate_runtime_scrobbles
+    from spotify_manager.bootstrap.library_data import seed_packaged_liked_tracks
 
     hydrate_runtime_scrobbles()
+    seed_packaged_liked_tracks()

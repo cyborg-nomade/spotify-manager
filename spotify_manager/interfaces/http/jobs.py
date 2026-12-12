@@ -41,6 +41,7 @@ from spotify_manager.application.ports.runtime import Messages
 from spotify_manager.application.ports.spotify_client import SpotifyClient as Spotify
 from spotify_manager.bootstrap.clients import LastFmCredentials
 from spotify_manager.bootstrap.execution import ExecutionRuntime
+from spotify_manager.bootstrap.execution import bound_execution
 from spotify_manager.bootstrap.execution import current_execution
 from spotify_manager.bootstrap.listening_covers import listening_cover_enrichment
 from spotify_manager.bootstrap.listening_explorer import listening_album_tracklists
@@ -50,6 +51,7 @@ from spotify_manager.bootstrap.listening_explorer import listening_library_runti
 from spotify_manager.bootstrap.listening_explorer import listening_playlist_gateway
 from spotify_manager.bootstrap.listening_origins import listening_origin_enrichment
 from spotify_manager.bootstrap.listening_tags import listening_tag_enrichment
+from spotify_manager.bootstrap.mirror_maintenance import MirrorMaintenance
 from spotify_manager.bootstrap.startup import (
     hydrate_library_data as hydrate_runtime_library_data,
 )
@@ -1080,9 +1082,11 @@ async def _run_new_wine_job(
     force_no_discovery: bool = False,
 ) -> None:
     """Execute one interactive New Wine flush as a reconnectable web job."""
+    runtime = bound_execution()
     await NewWineWorker(
         job_id=job_id,
         spotify=spotify,
+        maintenance=MirrorMaintenance(runtime) if runtime is not None else None,
         rate_limit_delay=DEFAULT_SPOTIFY_RATE_LIMIT_RETRY_SECONDS,
         context=_playlist_context(),
         options=NewWineOptions(

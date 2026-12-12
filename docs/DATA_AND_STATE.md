@@ -78,10 +78,12 @@ Some routines perform their own focused live verification. For example,
 no-discovery New Wine uses mirror ids as candidates but checks liked tracks and
 saved albums through Spotify before qualifying an artist. Palace of Memory
 performs a complete saved-album refresh before selecting its alphabetical half.
-Explorer and other readers that require current collections reuse a complete
-local sync for up to six hours. The first reader after a fresh start or after
-that window rebuilds the collections it needs. Review Artists also checks
-current Spotify liked-track credits immediately before applying unfollows.
+Explorer and New Wine's No Discovery refill use the last accepted working files
+while the web runtime refreshes albums and tracks independently. A short
+liked-track pass adds recent likes. Live membership checks prevent old
+unlikes in that file from qualifying a New Wine artist. The Explorer library
+views show each file's update timestamp. Review Artists checks current Spotify
+liked-track credits immediately before applying unfollows.
 
 ### Shared canonical-file persistence
 
@@ -280,7 +282,8 @@ and local backups remain in each working directory.
 
 The Space reads and writes the private state and library-data datasets.
 Container replacements preserve routine state and published Last.fm history.
-Spotify working copies are rebuilt when first needed.
+The Space can serve its packaged Spotify copies after a restart. Album and
+liked-track maintenance can update them in the background when first used.
 Code deployment must not upload replacement durable documents into either
 dataset. The configured tokens must have read/write access to both datasets.
 

@@ -173,10 +173,19 @@ def current_execution() -> ExecutionRuntime:
     Raises:
         RuntimeError: Execution has no owning entry boundary.
     """
-    runtime = _CURRENT.get()
+    runtime = bound_execution()
     if runtime is None:
         raise RuntimeError("Async execution requires an owning runtime.")
     return runtime
+
+
+def bound_execution() -> ExecutionRuntime | None:
+    """Return the owning runtime when a worker was launched through an entry point.
+
+    Returns:
+        The bound runtime, or none for direct worker callers.
+    """
+    return _CURRENT.get()
 
 
 @dataclass

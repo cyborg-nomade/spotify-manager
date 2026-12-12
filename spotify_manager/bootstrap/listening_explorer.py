@@ -9,6 +9,7 @@ from spotipy.exceptions import SpotifyException
 from spotify_manager.bootstrap.execution import ExecutionRuntime
 from spotify_manager.bootstrap.library_data import DEFAULT_ARTIFACT_PATHS
 from spotify_manager.bootstrap.library_data import get_library_data_service
+from spotify_manager.bootstrap.mirror_maintenance import MirrorMaintenance
 from spotify_manager.domain.listening_export import ExportPlaylists
 from spotify_manager.infrastructure.listening.album_tracklists import (
     SpotifyAlbumTracklists,
@@ -22,8 +23,6 @@ from spotify_manager.infrastructure.listening.playlist_gateway import (
 )
 from spotify_manager.infrastructure.listening.runtime import ListeningRuntime
 from spotify_manager.infrastructure.spotify_async.identifiers import spotify_id
-from spotify_manager.interfaces.operations.fresh_mirrors import SPOTIFY_COLLECTIONS
-from spotify_manager.interfaces.operations.fresh_mirrors import ensure_fresh_mirrors
 from spotify_manager.settings import Settings
 
 
@@ -45,12 +44,11 @@ class LiveLibraryCollections(WorkingLibraryCollections):
     def __init__(self, runtime: ExecutionRuntime) -> None:
         """Bind the existing runtime without opening a client during startup."""
         super().__init__(DEFAULT_ARTIFACT_PATHS)
-        self._runtime = runtime
+        self._maintenance = MirrorMaintenance(runtime)
 
     async def prepare(self) -> None:
-        """Refresh expired working copies before building Explorer evidence."""
-        spotify = await self._runtime.client("analysis")
-        await ensure_fresh_mirrors(spotify, SPOTIFY_COLLECTIONS)
+        """Request maintenance while Explorer reads the last accepted collections."""
+        self._maintenance.request(("tracks", "albums"))
 
 
 def listening_library_runtime(runtime: ExecutionRuntime) -> LibraryRuntime:

@@ -1,13 +1,19 @@
 """Compatibility checks for durable-library composition and fallback behavior."""
 
+import json
 from pathlib import Path
+from unittest.mock import Mock
 
 import pytest
 
 from spotify_manager.bootstrap import library_data
 from spotify_manager.bootstrap.library_data import configured_library_store
 from spotify_manager.core.library_data import LibraryDataConfigurationError
+from spotify_manager.core.library_data.models import ArtifactMetadata
 from spotify_manager.core.library_data.models import ArtifactName
+from spotify_manager.core.library_data.models import LibraryDataSnapshot
+from spotify_manager.core.library_data.models import new_manifest
+from spotify_manager.core.library_data.models import payload_sha256
 from spotify_manager.core.library_data.runtime import get_library_data_service
 from spotify_manager.core.library_data.runtime import hydrate_runtime_library_data
 from spotify_manager.core.library_data.runtime import publish_managed_path
@@ -99,6 +105,49 @@ def test_non_strict_hydration_keeps_fallbacks(monkeypatch: pytest.MonkeyPatch) -
     assert all(status.local_current is False for status in statuses)
     with pytest.raises(LibraryDataConfigurationError):
         hydrate_runtime_library_data(strict=True)
+
+
+@pytest.mark.parametrize("tracks_match", [True, False])
+def test_seed_requires_the_packaged_bytes_and_matching_retained_digest(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, tracks_match: bool
+) -> None:
+    """Only restore the expected artifact over the explicitly selected starter."""
+    path = tmp_path / "liked_tracks_total.json"
+    path.write_bytes(b"[]")
+    retained = payload_sha256(b"[1]")
+    manifest = new_manifest()
+    manifest["artifacts"]["tracks"] = ArtifactMetadata(
+        path.name,
+        "artifacts/tracks.json.gz",
+        retained,
+        3,
+        "2026-12-09T03:49:11Z",
+        "retained mirror",
+    ).as_dict()
+    snapshot = LibraryDataSnapshot(manifest, "retained-revision")
+    service = Mock()
+    service.snapshot.return_value = snapshot
+    monkeypatch.setitem(library_data.DEFAULT_ARTIFACT_PATHS, "tracks", path)
+    monkeypatch.setattr(
+        library_data, "get_library_data_service", Mock(return_value=service)
+    )
+    path.with_name("liked_tracks_seed.json").write_text(
+        json.dumps(
+            {
+                "packaged": payload_sha256(b"[]"),
+                "retained": retained if tracks_match else payload_sha256(b"[2]"),
+            }
+        )
+    )
+    library_data.seed_packaged_liked_tracks()
+    if tracks_match:
+        service.hydrate.assert_called_once_with("tracks", snapshot=snapshot)
+    else:
+        service.hydrate.assert_not_called()
+    service.reset_mock()
+    path.write_bytes(b"[3]")
+    library_data.seed_packaged_liked_tracks()
+    service.snapshot.assert_not_called()
 
 
 def test_infrastructure_packages_expose_lazy_adapters() -> None:

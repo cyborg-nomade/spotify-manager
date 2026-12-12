@@ -131,9 +131,15 @@ just library-data-push --artifact scrobbles --yes
 retains a local fallback when an artifact has not been seeded. Push is intended
 for initial Last.fm seeding and deliberate recovery. Existing Spotify snapshots
 are available to read and hydrate, with their publication dates fixed. Ordinary
-app and CLI starts hydrate Last.fm history. Listening Explorer and routines that
-require current Spotify collections check their local copies and run a full sync
-when the previous one is missing or six hours old.
+app and CLI starts hydrate Last.fm history. Listening Explorer and New Wine's
+No Discovery refill read the latest complete local Spotify copies. Either web
+flow can start album and liked-track maintenance in the background. Albums are
+fully rebuilt when the last full sync is over six hours old. Liked tracks
+normally get a short additions check, at most once every 15 minutes while in
+use. A full rebuild can fill gaps when the recent pages lack a reliable overlap.
+Use a manual Full liked-track sync to remove old unlikes from the downloadable
+copy. Followed artists use the retained working copy until an explicit refresh
+or a routine updates the follows.
 
 Use **Download Spotify mirrors** in the Cockpit to save the working copies
 offline. The ZIP contains followed artists, saved albums, liked tracks, and a
@@ -1145,7 +1151,7 @@ just flush-new-wine
 Use `--no-discovery` to refill only from primary artists with at least 18 live
 Liked Songs or at least 3 live saved albums. The local
 `liked_tracks_total.json` and `albums_total_new.json` mirrors supply candidate
-Spotify ids, but each id's current status is checked through Spotify's live API
+Spotify ids, and each candidate's current status is checked through Spotify's live API
 in batches of 10 before the artist qualifies. Ineligible entries remain in
 Wine Cellar while the command continues through the playlist in its existing
 order. If that recovery pass cannot fill New Wine to 10 tracks, No Discovery

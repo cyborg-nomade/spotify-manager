@@ -15,6 +15,7 @@ from spotify_manager.application.job_lifecycle import await_submission
 from spotify_manager.application.new_wine import NewWineOptions
 from spotify_manager.application.ports.cellar_review import TransferChoice
 from spotify_manager.application.ports.spotify_client import SpotifyClient as Spotify
+from spotify_manager.bootstrap.mirror_maintenance import MirrorMaintenance
 from spotify_manager.domain.library_analysis_values import LibraryAnalysisCancelledError
 from spotify_manager.infrastructure.spotify.events import SpotifyEvents
 from spotify_manager.infrastructure.spotify.retry import SpotifyRetries
@@ -48,6 +49,7 @@ class NewWineWorker:
         job_id: Caller-owned job id.
         spotify: Caller-owned spotify.
         rate_limit_delay: Caller-owned rate limit delay.
+        maintenance: Lifespan owner of private working-copy refreshes.
 
     Attributes:
         job: Resolved reconnectable job state.
@@ -59,6 +61,7 @@ class NewWineWorker:
     job_id: str
     spotify: Spotify
     rate_limit_delay: int
+    maintenance: MirrorMaintenance | None = None
     job: _BlastJob = field(init=False)
     events: SpotifyEvents = field(init=False)
 
@@ -270,7 +273,9 @@ class NewWineWorker:
                 retry=self,
                 transfer=self,
             ),
-            storage=NewWineStorage(mirror_cancel=self.job.cancel_event),
+            storage=NewWineStorage(
+                mirror_cancel=self.job.cancel_event, maintenance=self.maintenance
+            ),
         )
         return summary
 

@@ -10,7 +10,7 @@ from spotify_manager.application.ports.spotify_client import SpotifyClient as Sp
 from spotify_manager.application.ports.state import AsyncRoutineState as RoutineState
 from spotify_manager.application.wine_cellar import CellarOptions
 from spotify_manager.application.wine_cellar import refill_cellar
-from spotify_manager.bootstrap.new_wine import FreshWineCellarAccess
+from spotify_manager.bootstrap.new_wine import CachedWineCellarAccess
 from spotify_manager.infrastructure.legacy.wine_cellar import ArtistLibraryMembership
 from spotify_manager.interfaces.presenters.wine_cellar import CellarPresenter
 
@@ -44,8 +44,8 @@ async def run_cellar_refill(
     Returns:
         Original refill summary.
     """
-    integration = FreshWineCellarAccess(
-        client, retry, access, log_path, liked_path, albums_path
+    integration = CachedWineCellarAccess(
+        client, retry, access, log_path, liked_path, albums_path, echo
     )
     return await refill_cellar(integration, options, state, run, CellarPresenter(echo))
 
