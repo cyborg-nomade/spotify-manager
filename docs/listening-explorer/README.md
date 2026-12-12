@@ -336,9 +336,10 @@ Space before merge.
 ## Library Bridge release
 
 Library Bridge compares the selected listening history with the Space's working
-copies of saved albums, liked tracks and followed artists. A missing copy or a
-full sync older than six hours triggers a local rebuild. Collection update dates
-are independent of listening dates.
+copies of saved albums, liked tracks and followed artists. It rebuilds missing
+or expired copies. Liked tracks expire 24 hours after a completed full sync,
+while saved albums and followed artists expire after six hours. Collection
+update dates are independent of listening dates.
 Coverage distinguishes exact normalized name candidates, unresolved names,
 multiple Spotify candidates and unavailable sources. Unmatched names never
 establish absence, and name matches never establish verified cross-service

@@ -132,8 +132,9 @@ retains a local fallback when an artifact has not been seeded. Push is intended
 for initial Last.fm seeding and deliberate recovery. Existing Spotify snapshots
 are available to read and hydrate, with their publication dates fixed. Ordinary
 app and CLI starts hydrate Last.fm history. Listening Explorer and routines that
-require current Spotify collections check their local copies and run a full sync
-when the previous one is missing or six hours old.
+require current Spotify collections rebuild missing or expired local copies.
+A completed full sync stays usable for 24 hours for liked tracks and six hours
+for saved albums and followed artists.
 
 Use **Download Spotify mirrors** in the Cockpit to save the working copies
 offline. The ZIP contains followed artists, saved albums, liked tracks, and a

@@ -78,10 +78,11 @@ Some routines perform their own focused live verification. For example,
 no-discovery New Wine uses mirror ids as candidates but checks liked tracks and
 saved albums through Spotify before qualifying an artist. Palace of Memory
 performs a complete saved-album refresh before selecting its alphabetical half.
-Explorer and other readers that require current collections reuse a complete
-local sync for up to six hours. The first reader after a fresh start or after
-that window rebuilds the collections it needs. Review Artists also checks
-current Spotify liked-track credits immediately before applying unfollows.
+Explorer and other readers reuse a completed local sync for up to 24 hours for
+liked tracks and six hours for saved albums and followed artists. The first
+reader with missing or expired copies rebuilds the collections it needs.
+Review Artists also checks current Spotify liked-track credits immediately
+before applying unfollows.
 
 ### Shared canonical-file persistence
 
