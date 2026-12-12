@@ -153,9 +153,11 @@ Earlier probes compensate for GitHub delays and exit unless they arrive within
 22:00-05:00 Berlin. The client uses the same timezone for its hard 05:00 deadline.
 The schedule starts one Last.fm history job in the selected Recent or Full mode.
 Spotify mirror syncs and routine updates use Space-local working files. Explorer
-and routines that need current collections rebuild missing or expired working
-copies on demand. A completed full sync is reused for six hours and a fresh
-container checks Spotify as soon as a reader needs the files.
+and New Wine's No Discovery refill can start album and liked-track maintenance
+in the background while reading the last accepted copies. Albums use a six-hour
+full-refresh interval. A shorter liked-track additions check can fall back to a
+full scan, with at most one full scan per six hours. Followed artists can be
+refreshed explicitly from the Cockpit.
 
 The odd start minute avoids GitHub's busiest scheduling boundary. The workflow
 reconnects to an existing matching job after overlap, retries Space wake-up and

@@ -50,6 +50,7 @@ from spotify_manager.bootstrap.listening_explorer import listening_library_runti
 from spotify_manager.bootstrap.listening_explorer import listening_playlist_gateway
 from spotify_manager.bootstrap.listening_origins import listening_origin_enrichment
 from spotify_manager.bootstrap.listening_tags import listening_tag_enrichment
+from spotify_manager.bootstrap.mirror_maintenance import MirrorMaintenance
 from spotify_manager.bootstrap.startup import (
     hydrate_library_data as hydrate_runtime_library_data,
 )
@@ -1083,6 +1084,7 @@ async def _run_new_wine_job(
     await NewWineWorker(
         job_id=job_id,
         spotify=spotify,
+        maintenance=MirrorMaintenance(current_execution()),
         rate_limit_delay=DEFAULT_SPOTIFY_RATE_LIMIT_RETRY_SECONDS,
         context=_playlist_context(),
         options=NewWineOptions(

@@ -31,6 +31,29 @@ class JobTasks:
     _closing: bool = field(default=False, init=False)
     _shutdown: asyncio.Task[None] | None = field(default=None, init=False)
 
+    def start_once(
+        self,
+        operation: Coroutine[object, object, None],
+        cancellation: AsyncSignal,
+        name: str,
+    ) -> bool:
+        """Start maintenance only if this runtime has no active task with its name.
+
+        Args:
+            operation: Named background maintenance operation.
+            cancellation: Safe shutdown signal for that operation.
+            name: Stable task identity.
+
+        Returns:
+            Whether the operation was started.
+        """
+        self._prune()
+        if self._closing or any(job.task.get_name() == name for job in self._running):
+            operation.close()
+            return False
+        self.start(operation, cancellation, name)
+        return True
+
     def start(
         self,
         operation: Coroutine[object, object, None],

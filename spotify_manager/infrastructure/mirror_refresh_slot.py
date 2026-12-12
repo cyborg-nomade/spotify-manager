@@ -18,6 +18,7 @@ from spotify_manager.infrastructure.cli_cancellation import check_cli_interrupti
 
 
 _FRESH_FOR_SECONDS = 6 * 60 * 60
+_RECENT_LIKES_INTERVAL = 15 * 60
 
 
 class MirrorRefreshSlot:
@@ -81,18 +82,34 @@ class MirrorRefreshSlot:
 
     def fresh(self) -> bool:
         """Check evidence of a recent full scan and a usable working path."""
-        marker = self._workspace / "full-refresh"
+        return self._fresh("full-refresh", _FRESH_FOR_SECONDS)
+
+    def recent_likes_checked(self) -> bool:
+        """Check evidence of a recent successful additions pass or full scan."""
+        return self._fresh("recent-likes", _RECENT_LIKES_INTERVAL) or self._fresh(
+            "full-refresh", _RECENT_LIKES_INTERVAL
+        )
+
+    def _fresh(self, name: str, interval: int) -> bool:
+        marker = self._workspace / name
         try:
             elapsed = time.time() - marker.stat().st_mtime
             accepted = int(marker.read_text())
             current = self._output.stat().st_mtime_ns
         except FileNotFoundError, ValueError:
             return False
-        return 0 <= elapsed < _FRESH_FOR_SECONDS and current >= accepted
+        return 0 <= elapsed < interval and current >= accepted
 
     def record_full_refresh(self) -> None:
         """Record freshness only after the complete working copy has been accepted."""
-        marker = self._workspace / "full-refresh"
+        self._record("full-refresh")
+
+    def record_recent_likes(self) -> None:
+        """Record a completed check while retaining the last full-scan timestamp."""
+        self._record("recent-likes")
+
+    def _record(self, name: str) -> None:
+        marker = self._workspace / name
         temporary = marker.with_suffix(".tmp")
         temporary.write_text(str(self._output.stat().st_mtime_ns))
         temporary.replace(marker)

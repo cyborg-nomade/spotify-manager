@@ -19,6 +19,7 @@ from spotify_manager.application.new_wine_values import (
 )
 from spotify_manager.application.new_wine_values import NewWineError as NewWineError
 from spotify_manager.application.ports.spotify_client import SpotifyClient as Spotify
+from spotify_manager.bootstrap.mirror_maintenance import MirrorMaintenance
 from spotify_manager.bootstrap.new_wine import new_wine_dependencies
 from spotify_manager.domain.catalog import PlaylistTrack as PlaylistTrack
 from spotify_manager.domain.catalog import ReleaseCandidate as ReleaseCandidate
@@ -62,6 +63,7 @@ async def flush_new_wine(
     callbacks: NewWineCallbacks,
     storage: NewWineStorage | None = None,
     year: int | None = None,
+    maintenance: MirrorMaintenance | None = None,
 ) -> FlushSummary:
     """Advance New Wine with explicit decisions and persistence resources.
 
@@ -71,6 +73,7 @@ async def flush_new_wine(
         callbacks: Run-owned operator decisions and notifications.
         storage: Namespace, mirrors and audit destinations.
         year: Review year, retaining the original local-year fallback.
+        maintenance: Optional owner of independent working-copy refreshes.
 
     Returns:
         The original flush, resume and cellar-refill results.
@@ -86,5 +89,6 @@ async def flush_new_wine(
         year,
         _CLOCK_RESOURCE,
         _LOCAL_YEAR_RESOURCE,
+        maintenance,
     )
     return await execute_flush_new_wine(options, dependencies)
