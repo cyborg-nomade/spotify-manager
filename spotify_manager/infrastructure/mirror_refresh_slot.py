@@ -17,19 +17,26 @@ from spotify_manager.domain.library_analysis_values import ResourceName
 from spotify_manager.infrastructure.cli_cancellation import check_cli_interruption
 
 
-_FRESH_FOR_SECONDS = 6 * 60 * 60
+_DEFAULT_FRESH_FOR_SECONDS = 6 * 60 * 60
+_LIKED_TRACKS_FRESH_FOR_SECONDS = 24 * 60 * 60
 
 
 class MirrorRefreshSlot:
     """Own a resource lock and record the time of its latest full live sync."""
 
     def __init__(
-        self, workspace: Path, output: Path, cancellation: CancelCheck | None = None
+        self,
+        workspace: Path,
+        output: Path,
+        cancellation: CancelCheck | None = None,
+        *,
+        fresh_for_seconds: int = _DEFAULT_FRESH_FOR_SECONDS,
     ) -> None:
         """Bind the checkpoint workspace and the canonical working path."""
         self._workspace = workspace
         self._output = output
         self._cancellation = cancellation
+        self._fresh_for_seconds = fresh_for_seconds
         self._file: TextIO | None = None
 
     @classmethod
@@ -42,7 +49,17 @@ class MirrorRefreshSlot:
         """Bind one collection to the existing resource-specific scan workspace."""
         scoped = scoped_paths(paths, resource)
         output, _, _ = resource_config(paths, resource)
-        return cls(scoped.checkpoint.parent, output, cancellation)
+        fresh_for_seconds = (
+            _LIKED_TRACKS_FRESH_FOR_SECONDS
+            if resource == "tracks"
+            else _DEFAULT_FRESH_FOR_SECONDS
+        )
+        return cls(
+            scoped.checkpoint.parent,
+            output,
+            cancellation,
+            fresh_for_seconds=fresh_for_seconds,
+        )
 
     async def __aenter__(self) -> Self:
         """Wait for another refresh of this resource to finish."""
@@ -88,7 +105,7 @@ class MirrorRefreshSlot:
             current = self._output.stat().st_mtime_ns
         except FileNotFoundError, ValueError:
             return False
-        return 0 <= elapsed < _FRESH_FOR_SECONDS and current >= accepted
+        return 0 <= elapsed < self._fresh_for_seconds and current >= accepted
 
     def record_full_refresh(self) -> None:
         """Record freshness only after the complete working copy has been accepted."""
