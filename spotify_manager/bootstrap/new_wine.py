@@ -57,7 +57,6 @@ def new_wine_dependencies(
     year: int | None,
     clock: Clock,
     local_year: YearClock,
-    maintenance: MirrorMaintenance | None = None,
 ) -> NewWineDependencies:
     """Bind the run-owned interactions and storage without executing a workflow.
 
@@ -69,7 +68,6 @@ def new_wine_dependencies(
         year: Review year, or the original local-year fallback.
         clock: UTC timestamp source.
         local_year: Local-calendar year source.
-        maintenance: Optional web owner of independent working-copy refreshes.
 
     Returns:
         Dependencies for the named New Wine application use case.
@@ -95,7 +93,7 @@ def new_wine_dependencies(
             storage.albums_path,
             callbacks.output,
             storage.mirror_cancel,
-            maintenance,
+            storage.maintenance,
         ),
         CellarPresenter(callbacks.output),
         callbacks.transfer,

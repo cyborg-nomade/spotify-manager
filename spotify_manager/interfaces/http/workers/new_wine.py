@@ -273,8 +273,9 @@ class NewWineWorker:
                 retry=self,
                 transfer=self,
             ),
-            storage=NewWineStorage(mirror_cancel=self.job.cancel_event),
-            maintenance=self.maintenance,
+            storage=NewWineStorage(
+                mirror_cancel=self.job.cancel_event, maintenance=self.maintenance
+            ),
         )
         return summary
 

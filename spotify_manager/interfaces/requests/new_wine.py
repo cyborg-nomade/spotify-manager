@@ -9,6 +9,7 @@ from spotify_manager.application.ports.cellar_review import TransferChoiceReader
 from spotify_manager.application.ports.listening import RetryCall
 from spotify_manager.application.ports.runtime import Messages
 from spotify_manager.application.ports.runtime import ReviewProgress
+from spotify_manager.bootstrap.mirror_maintenance import MirrorMaintenance
 from spotify_manager.core.state import StateService
 from spotify_manager.infrastructure.async_signal import AsyncSignal
 from spotify_manager.infrastructure.output import STANDARD_OUTPUT
@@ -50,6 +51,7 @@ class NewWineStorage:
         liked_tracks_path: Liked-track mirror.
         removed_albums_log_path: Removed-album recovery log.
         mirror_cancel: Optional cancellation signal while syncing the cellar inventory.
+        maintenance: Optional web owner of independent working-copy refreshes.
     """
 
     state_path: Path = FILES_DIR / "new_wine_flush_state.json"
@@ -59,3 +61,4 @@ class NewWineStorage:
     liked_tracks_path: Path = FILES_DIR / "liked_tracks_total.json"
     removed_albums_log_path: Path = FILES_DIR / "removed_albums_log.jsonl"
     mirror_cancel: AsyncSignal | None = None
+    maintenance: MirrorMaintenance | None = None

@@ -1079,12 +1079,14 @@ async def _run_new_wine_job(
     no_discovery: bool,
     choose_album_endpoints: bool = False,
     force_no_discovery: bool = False,
+    *,
+    maintenance: MirrorMaintenance | None = None,
 ) -> None:
     """Execute one interactive New Wine flush as a reconnectable web job."""
     await NewWineWorker(
         job_id=job_id,
         spotify=spotify,
-        maintenance=MirrorMaintenance(current_execution()),
+        maintenance=maintenance,
         rate_limit_delay=DEFAULT_SPOTIFY_RATE_LIMIT_RETRY_SECONDS,
         context=_playlist_context(),
         options=NewWineOptions(
@@ -1744,7 +1746,8 @@ async def start_new_wine_job(
         )
         register_job(_blast_jobs, job_id, job)
         snapshot = _blast_job_snapshot(job)
-    current_execution().jobs.start(
+    runtime = current_execution()
+    runtime.jobs.start(
         (
             _run_new_wine_job(
                 job_id,
@@ -1756,6 +1759,7 @@ async def start_new_wine_job(
                 no_discovery,
                 choose_album_endpoints,
                 mode.forced,
+                maintenance=MirrorMaintenance(runtime),
             )
         ),
         job.cancel_event,
